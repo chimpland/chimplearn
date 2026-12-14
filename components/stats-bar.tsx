@@ -159,9 +159,11 @@ export function StatsBar({
 									{contextLabel}
 								</span>
 							</div>
-							{(selectedModel?.startsWith(`${CLAUDE_CODE_PROVIDER}:`) || selectedModel?.startsWith(`${ANTIGRAVITY_PROVIDER}:`)) && (
-								<p>Window reported by {selectedModel.startsWith(`${ANTIGRAVITY_PROVIDER}:`) ? "Antigravity" : "Claude Code"}{selectedModel.startsWith(`${CLAUDE_CODE_PROVIDER}:`) ? "; may be lower for auto-compaction." : "."}</p>
-							)}
+							{limit !== null && cliContextWindow?.model === selectedModel &&
+								(selectedModel?.startsWith(`${CLAUDE_CODE_PROVIDER}:`) ?
+									<p>Claude Code reported this context window. Automatic compaction may start sooner.</p> :
+									selectedModel?.startsWith(`${ANTIGRAVITY_PROVIDER}:`) ?
+										<p>Antigravity reported this context window.</p> : null)}
 							<div className="flex justify-between gap-2">
 								<span>{subscription ? "Usage" : "Total cost"}</span>
 								<span className="tabular-nums text-card-foreground">{costLabel}</span>

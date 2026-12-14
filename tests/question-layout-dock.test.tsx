@@ -9,6 +9,8 @@ import {
 	CONFIDENCE_ROW_PAD,
 	QUESTION_COLUMN_PAD,
 	STACKED_AREA_PAD,
+	answerDockWidth,
+	answerWorkspaceWidth,
 	createQuestionProbe,
 	dockContainerMax,
 	layoutFontKey,
@@ -18,6 +20,16 @@ import {
 	type QuestionLayout,
 } from "../components/question-layout.ts";
 import type { AskToolInput, QuizToolInput } from "../src/core/question-core.ts";
+
+test("side-by-side work follows the available lesson width and respects text zoom", () => {
+	assert.equal(answerWorkspaceWidth(16, 0), null);
+	assert.equal(answerWorkspaceWidth(16, 975), null);
+	assert.equal(answerWorkspaceWidth(16, 976), 960);
+	assert.equal(answerWorkspaceWidth(16, 1296), 1280);
+	assert.equal(answerWorkspaceWidth(16, 2400), 1472);
+	assert.equal(answerWorkspaceWidth(20, 1200), null);
+	assert.equal(answerWorkspaceWidth(20, 1240), 1220);
+});
 
 // Synthetic geometry seam (linkedom has no layout): every box is 100px tall
 // and as wide as its inline width. Proves the card's arrangement and WHEN it
@@ -350,6 +362,15 @@ test("fonts that finish loading with nothing new — or fail — still complete 
 			} finally { await act(async () => root.unmount()); host.remove(); }
 		} finally { delete (document as { fonts?: unknown }).fonts; }
 	}
+});
+
+test("expanded answers gain four rem where the window and transcript allow it", () => {
+	assert.equal(answerDockWidth(16, 1200, null), 800);
+	assert.equal(answerDockWidth(20, 1200, null), 1000);
+	assert.equal(answerDockWidth(16, 1200, { kind: "columns", width: 840, question: 440, answer: 400, height: 300, binding: false }), 938);
+	assert.equal(answerDockWidth(16, 910, { kind: "stacked", width: 860, binding: true }), 910);
+	assert.equal(answerDockWidth(16, dockContainerMax(1200, 16, 48), null), 768);
+	assert.equal(answerDockWidth(16, dockContainerMax(600, 16, null), null), null);
 });
 
 test("geometry follows the root font size; text-metric styles are part of the layout key", () => {

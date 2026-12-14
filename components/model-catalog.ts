@@ -6,9 +6,12 @@ import { onSettingsSaved } from "@/components/settings-signal";
 
 export const MODEL_CATALOG_LOAD_ERROR = "Model catalog could not be loaded. Check the connection and retry.";
 
+/** Only the idle picker read can defer discovery. Plugins always request a full catalog. */
+export type PickerCatalog = ModelCatalogHttpResponse & { chatGPTDiscoveryDeferred?: boolean };
+
 // Shared stale-while-revalidate catalog. Metadata refreshes retain the last
 // good snapshot; connection changes clear selectable models immediately.
-let catalogCache: ModelCatalogHttpResponse | undefined;
+let catalogCache: PickerCatalog | undefined;
 let catalogError = false;
 let catalogInflight: Promise<void> | undefined;
 let catalogGeneration = 0;
@@ -40,7 +43,7 @@ export function checkAntigravityStatus(force = true): Promise<AntigravityStatus>
 	});
 }
 
-function acceptCatalog(catalog: ModelCatalogHttpResponse, discoverAntigravity = true): void {
+function acceptCatalog(catalog: PickerCatalog, discoverAntigravity = true): void {
 	// A completed check which could not hydrate (e.g. a changed installation)
 	// is no longer pending in this window. Do not repeat the probe from its GET.
 	catalogCache = !discoverAntigravity && catalog.antigravityDiscoveryNeeded
@@ -50,14 +53,14 @@ function acceptCatalog(catalog: ModelCatalogHttpResponse, discoverAntigravity = 
 	if (discoverAntigravity && catalog.antigravityDiscoveryNeeded) void checkAntigravityStatus(false).catch(() => {});
 }
 
-function fetchCatalog(revalidate = false, discoverAntigravity = true): void {
+function fetchCatalog(revalidate = false, discoverAntigravity = true, discoverChatGPT = false): void {
 	if (revalidate) { catalogGeneration++; catalogInflight = undefined; }
 	if (catalogInflight) return;
 	const generation = catalogGeneration;
 	catalogError = false;
 	publishCatalog();
-	catalogInflight = fetch("/api/models")
-		.then((r) => { if (!r.ok) throw new Error(`catalog request failed: ${r.status}`); return r.json() as Promise<ModelCatalogHttpResponse>; })
+	catalogInflight = fetch("/api/models", discoverChatGPT ? {headers:{"x-learnharness-discover-models":"1"}} : undefined)
+		.then((r) => { if (!r.ok) throw new Error(`catalog request failed: ${r.status}`); return r.json() as Promise<PickerCatalog>; })
 		.then((c) => {
 			if (generation === catalogGeneration) acceptCatalog(c, discoverAntigravity);
 		})
@@ -96,7 +99,7 @@ export async function refreshRemoteModelCatalog() {
 	return outcome;
 }
 
-export function useModelCatalog(): { catalog: ModelCatalogHttpResponse | undefined; failed: boolean; refresh: () => void } {
+export function useModelCatalog(pickerOpen = false): { catalog: PickerCatalog | undefined; failed: boolean; refresh: () => void } {
 	const [snapshot, setSnapshot] = useState(() => ({ catalog: catalogCache, failed: catalogError }));
 	useEffect(() => {
 		const first = catalogReaders.size === 0;
@@ -114,6 +117,9 @@ export function useModelCatalog(): { catalog: ModelCatalogHttpResponse | undefin
 		read();
 		return () => { catalogReaders.delete(read); if (!catalogReaders.size) { stopCatalogSignals?.(); stopCatalogSignals = undefined; } };
 	}, []);
-	const refresh = useCallback(() => fetchCatalog(true), []);
+	const refresh = useCallback(() => fetchCatalog(true, true, true), []);
+	useEffect(() => {
+		if (pickerOpen && snapshot.catalog?.chatGPTDiscoveryDeferred) refresh();
+	}, [pickerOpen, snapshot.catalog?.chatGPTDiscoveryDeferred, refresh]);
 	return { ...snapshot, refresh };
 }

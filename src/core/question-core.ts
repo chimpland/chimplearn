@@ -19,6 +19,8 @@
 
 import { Type, type Static } from "typebox";
 import { stripModelValueDebris } from "./value-debris.ts";
+import { ambiguousChoices, arithmeticConflict, revealsKey } from "./study-evidence.ts";
+import { claimsStudyResult } from "./teach-back.ts";
 import { expandCitationsForModel } from "./citations.ts";
 import type { PluginSubmissionImages } from "./plugin-submissions.ts";
 
@@ -112,11 +114,21 @@ export function askOptionProblems(options: Array<{ label: string; value?: string
 /** The full quiz authoring contract: option sanity + correctAnswer must be
  *  gradeable. Empty result = a quiz the dock can arm and grade faithfully. */
 export function quizInputProblems(input: {
+	question?: string;
+	details?: string;
+	explanation?: string;
 	options: Array<{ label: string; value?: string }>;
 	correctAnswer: string | string[];
 	multiSelect?: boolean;
-}): string[] {
+}, mode: "author" | "display" = "author"): string[] {
 	const { problems, keys } = optionProblems(input.options);
+	const labels = input.options.map(option => option.label);
+	if (mode === "author" && [input.question, input.explanation].some(value => value !== undefined && !value.trim())) {
+		problems.push("Write a question and a nonempty explanation.");
+	}
+	if (mode === "author" && !problems.length && ambiguousChoices(labels)) {
+		problems.push("Give every option a distinct visible answer, including numeric equivalents.");
+	}
 
 	// Preserve exact option keys before trying copy-syntax cleanup — the
 	// same option-aware coercion runs at the display and grading seams.
@@ -139,6 +151,15 @@ export function quizInputProblems(input: {
 				`correctAnswer lists ${unique.length} values but multiSelect is not true — a single-select question with several ` +
 					"correct answers can never be answered correctly. Set multiSelect: true, or make exactly one option correct.",
 		);
+	}
+	if (mode === "author" && !problems.length && input.question) {
+		if (revealsKey(input.question) || revealsKey(input.details ?? "")) problems.push("Remove the answer key from the question.");
+		if ([input.question, input.details ?? "", input.explanation ?? ""].some(claimsStudyResult)) {
+			problems.push("Explain the reasoning without predicting a choice, grading the learner or awarding points.");
+		}
+		if (arithmeticConflict(input.question, unique.map(key => labels[keys.indexOf(key)]!), input.explanation)) {
+			problems.push("Check the calculation against the answer and explanation before asking again.");
+		}
 	}
 	return problems;
 }
@@ -348,9 +369,16 @@ export const explainDisplayInputSchema = Type.Object({
 
 /** The explain authoring contract: the commitment must exist. Empty
  *  result = an explain the dock can arm and the model can grade against. */
-export function explainInputProblems(input: { correctAnswer: string }): string[] {
+export function explainInputProblems(input: { correctAnswer: string; question?: string; details?: string }, mode: "author" | "display" = "author"): string[] {
 	if (input.correctAnswer.trim().length === 0) {
 		return ["correctAnswer is required — commit to the full correct answer BEFORE posing the question."];
+	}
+	if (mode === "author" && input.question !== undefined) {
+		if (!input.question.trim()) return ["Write a nonempty free response question."];
+		if ([input.question, input.details ?? ""].some(value => revealsKey(value) || claimsStudyResult(value))) {
+			return ["Remove answer keys and claims about the learner from the prompt and instructions."];
+		}
+		if (arithmeticConflict(input.question, [input.correctAnswer])) return ["Check the calculation against the committed answer."];
 	}
 	return [];
 }
@@ -443,7 +471,7 @@ export interface QuestionAnswerData {
 	 *  visible in the transcript. Absent on pre-rename records: they
 	 *  keep the kind-based labels. */
 	tool?: string;
-	/** quiz only (teach phase): the role snapshot for rendering (a
+	/** Teacher quiz or free response. The role snapshot for rendering (a
 	 *  prediction tucks its explanation) and later calibration splits.
 	 *  Absent on old records and probe answers. */
 	questionType?: QuizQuestionType;
@@ -524,6 +552,8 @@ export interface QuestionFormDraft {
 	other: string;
 	text: string;
 	confidenceIndex: number;
+	/** Exact spoken value between two slider stops, for a restored draft. */
+	confidencePercent?: number;
 }
 
 export interface QuestionDraft {

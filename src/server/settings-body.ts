@@ -189,7 +189,7 @@ export function parseAgentSettingsBody(body: unknown): SettingsBodyResult<AgentS
 		// Unknown tool keys are rejected at WRITE time (user decision
 		// 2026-09-19): the delta is inert while unread, but once the bridge
 		// honors it a persisted bogus key would drift. Accept the job tool,
-		// quizzing-mechanics and session-query switches. The read-side
+		// question format and session-query switches. The read-side
 		// sanitizer stays lenient for forward compatibility.
 		const supported = WRITABLE_TOOL_KEYS as readonly string[];
 		for (const key of Object.keys(tools.map)) {

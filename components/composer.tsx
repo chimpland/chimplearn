@@ -4,6 +4,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ArrowRightIcon, CornerDownLeftIcon, SquareIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PathInput } from "@/components/path-input";
+import { VoiceField } from "./voice-field";
 import { AttachFilesButton } from "@/components/attach-files-button";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
@@ -90,10 +91,18 @@ export function ChatSessionComposer({
 	}, [onChange]);
 
 	return (
-		<Composer
+		<VoiceField kind="message" value={draft} onChange={applyDraft}
+			onSubmit={onSend} canSubmit={sendAllowed && !!draft.trim()}
+			onAction={action => {
+				if (action.type !== "next" || !nextProblem || !onNext) return;
+				if (draft.trim()) return "Finish the current draft first.";
+				onNext();
+				return "";
+			}}>
+		{input => <Composer
 			busy={busy}
-			value={draft}
-			onChange={applyDraft}
+			value={input.value}
+			onChange={input.onValueChange}
 			onSend={onSend}
 			onStop={onStop}
 			canSend={canSend}
@@ -104,7 +113,8 @@ export function ChatSessionComposer({
 			nextProblem={nextProblem}
 			onNext={onNext}
 			clipboard={clipboard}
-		/>
+		/>}
+		</VoiceField>
 	);
 }
 

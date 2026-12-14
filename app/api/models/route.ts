@@ -9,11 +9,17 @@ const headers = { "Cache-Control": "no-store" };
  * model's supported thinking levels. Reads bundled and locally saved
  * metadata; the existing connection catalogs still refresh independently.
  */
-export async function GET() {
+export async function GET(request?: Request) {
+	// Chimplearn's idle picker read skips remote ChatGPT discovery; an open picker asks for it.
+	const idle = process.env.LH_CHIMPLEARN === "1" && request?.headers.get("x-learnharness-discover-models") !== "1";
 	// This response already refreshes its catalog readers. Still publish connection
 	// status/authority changes, but don't invalidate the read that requested them.
-	await refreshConnectionCatalog(undefined, { notifyCatalogReaders: false });
-	return Response.json(modelCatalogHttp(), { headers });
+	await refreshConnectionCatalog(undefined, { notifyCatalogReaders: false, mode: idle ? "local" : "discover" });
+	const catalog = modelCatalogHttp();
+	if (idle && catalog.providers.some(p=>p.id === "chatgpt" && p.keyPresent) && !catalog.models.some(m=>m.provider === "chatgpt")) {
+		return Response.json({ ...catalog, chatGPTDiscoveryDeferred: true }, { headers });
+	}
+	return Response.json(catalog, { headers });
 }
 
 /** Only this explicit action may contact pi.dev. The API Proxy guards it. */

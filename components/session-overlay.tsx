@@ -98,7 +98,7 @@ export function useChartFont(targetRef?: RefObject<Element | null>): { fontFamil
 		void document.fonts?.ready.then(onFontsLoaded);
 		document.fonts?.addEventListener?.("loadingdone", onFontsLoaded);
 		const observer = typeof MutationObserver !== "undefined" ? new MutationObserver(() => refresh(false)) : null;
-		observer?.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "class"] });
+		observer?.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "class", "data-lh-theme"] });
 		return () => {
 			cancelled = true;
 			document.fonts?.removeEventListener?.("loadingdone", onFontsLoaded);

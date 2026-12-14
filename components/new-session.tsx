@@ -6,13 +6,16 @@ import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./
 import { RightPanelRegion, RightPanelRevealButton } from "./right-panel";
 import { Conversation, ConversationContent, ConversationEmptyState } from "@/components/ai-elements/conversation";
 import { Composer } from "@/components/composer";
+import { VoiceSetup } from "./voice-setup";
+import { VoiceField } from "./voice-field";
+import { VoiceSession, continueVoiceInto } from "./voice-session";
 import { DictationBar, joinDictation, useDictation } from "@/components/dictation";
 import { useFieldCycle } from "@/components/field-cycle";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
 import { SidebarToggle } from "@/components/sidebar";
 import { SetupDialog } from "@/components/setup-dialog";
-import { useModelSetup, selectedModelUnavailable, openModelPicker, ZeroKeysPill } from "@/components/setup-cta";
+import { useModelSetup, selectedModelUnavailable, openModelPicker } from "@/components/setup-cta";
 import { StatsBar } from "@/components/stats-bar";
 import { ChainTableOverlay } from "@/components/chain-table.tsx";
 import { ComposerActions, NodePickerControl } from "@/components/composer-actions";
@@ -77,9 +80,11 @@ export function DraftShell({
 	text,
 	onChange,
 	onSend,
+	onResume,
 	startError = false,
 	setupCta,
 	mode = "teach",
+	onMode,
 	picks = [],
 	onOpenPicker,
 	onClearPicks,
@@ -88,12 +93,14 @@ export function DraftShell({
 	busy: boolean;
 	text: string;
 	onChange: (v: string) => void;
-	onSend: () => void;
+	onSend: (continueVoice?: boolean) => void;
+	onResume?: (path: string) => void;
 	startError?: boolean;
 	/** The practice draft (owner, 2026-10-04): ?mode=practice — the
 	 *  created session carries kind:"practice" and the copy changes
 	 *  (the practice agent opens; no probing). */
 	mode?: "teach" | "practice";
+	onMode?: (mode: "teach" | "practice") => void;
 	/** The first-run CTA (fix wave chunk B): the same "Set up your models"
 	 *  affordance home carries, rendered above the draft shell — passed by
 	 *  NewSession, which owns the configured state and the SetupDialog. */
@@ -140,13 +147,13 @@ export function DraftShell({
 	 * last finals land through onChange, THEN call the parent's send —
 	 * which reads its REF mirror, so the post-await timing of React's
 	 * re-render cannot eat the dictated tail. */
-	const handleSend = () => {
+	const handleSend = (continueVoice = false) => {
 		if (dictation.active) {
 			// Failed transcription stays visible in the dictation bar, with the draft intact.
-			void dictation.finish().then(onSend, () => {});
+			void dictation.finish().then(() => onSend(continueVoice), () => {});
 			return;
 		}
-		onSend();
+		onSend(continueVoice);
 	};
 	/* Run end focuses the composer (owner, 2026-10-01): the hands are on
 	 * the keyboard from the stop — falling edge of `active` only. */
@@ -160,6 +167,11 @@ export function DraftShell({
 			if (isInteractionScopeEligible(composerInputRef.current, controller)) composerInputRef.current!.focus();
 		}
 	}, [dictation.active, controller]);
+	const composerControls = <StatsBar
+		dictationSlot={dictation.active || dictation.error ? <DictationBar dictation={dictation} /> : undefined}
+		turns={[]}
+	/>;
+
 	return (
 		/* CHROME-LESS CREATION SURFACE (owner round 11, 2026-10-05): the
 		 * drafts join home's register — no TopBar, no title (the serif title
@@ -179,7 +191,8 @@ export function DraftShell({
 					{/* The pointer-events pattern (953b22b): the sticky wrapper is
 					    pointer-events-none so nothing here blocks the empty-state
 					    area; the blob and the stats row re-enable it themselves. */}
-					<div className="pointer-events-none sticky bottom-0 mt-auto min-w-0 flex-1">
+					<div className="voice-home">
+						<div className="sr-only">
 						<Conversation className="h-full min-w-0 flex-1" initial="instant">
 							<ConversationContent className="min-h-full gap-0 p-0">
 								<ConversationEmptyState
@@ -187,13 +200,13 @@ export function DraftShell({
 									description={
 										mode === "practice"
 											? "Pick nodes from your knowledge graph, describe what you want to practice, or bring your own problem."
-											: "The teacher will open by probing what you already know."
+											: "Tell the tutor what you want to learn."
 									}
 								/>
 							</ConversationContent>
 						</Conversation>
-						<div className="h-24 bg-gradient-to-t from-background via-background/85 to-transparent" />
-						<div className="bg-background pb-4">
+						</div>
+						<div className="w-full pb-4">
 							<div className={DOCK}>
 								<ComposerActions
 									picker={(picks.length > 0 || mode === "practice") && (
@@ -202,11 +215,20 @@ export function DraftShell({
 									setup={setupCta}
 								/>
 								{startError && <p role="alert" className="pointer-events-auto mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
-								<div data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg">
+								<VoiceSession recorder={dictation}>
+								<VoiceField kind="topic" value={text} onChange={onChange} onSubmit={handleSend} version={mode} canSubmit={!busy && !!text.trim()}
+									composerControls={composerControls}
+									onResume={busy ? undefined : onResume}
+									onAction={action => {
+										if (action.type !== "mode" || !onMode) return;
+										onMode(action.mode);
+										return action.mode === "practice" ? "Practice mode" : "Teach mode";
+									}}>
+								{draft => <div data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg">
 									<Composer
 										busy={busy}
-										value={text}
-										onChange={onChange}
+										value={draft.value}
+										onChange={draft.onValueChange}
 										onSend={handleSend}
 										onStop={() => {}}
 										canSend={canSend}
@@ -219,11 +241,9 @@ export function DraftShell({
 										// flight.
 										placeholder={mode === "practice" ? "What do you want to practice?" : "What do you want to learn?"}
 									/>
-								</div>
-								<StatsBar
-									dictationSlot={<DictationBar dictation={dictation} />}
-									turns={[]}
-								/>
+								</div>}
+								</VoiceField>
+								</VoiceSession>
 							</div>
 						</div>
 					</div>
@@ -245,8 +265,10 @@ export function DraftShell({
 	);
 }
 
-export function NewSession({ initialConfigured, mode = "teach" }: { initialConfigured: boolean; mode?: "teach" | "practice" }) {
+export function NewSession({ initialConfigured, mode: initialMode = "teach" }: { initialConfigured: boolean; mode?: "teach" | "practice" }) {
 	const router = useRouter();
+	const [mode, setMode] = useState(initialMode);
+	useEffect(() => setMode(initialMode), [initialMode]);
 	const [text, setText] = useState("");
 	/* The draft MIRROR ("nothing gets lost" round, 2026-10-01): the shell's
 	 * finish-first send calls THIS send after the dictation flush — which
@@ -296,7 +318,7 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 	const { catalog, configured, zeroKeys } = useModelSetup(initialConfigured);
 	const [setupOpen, setSetupOpen] = useState(false);
 
-	const send = useCallback(() => {
+	const send = useCallback((continueVoice = false) => {
 		const draft = textRef.current.trim();
 		if (!draft || startingRef.current) return;
 		if (!configured) {
@@ -324,7 +346,10 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 		void startDraftSession(draft, fetch, mode === "practice" ? "practice" : undefined, mode === "practice" ? picksRef.current : undefined,
 			starterRef.current, JSON.stringify(catalog?.slots.strong))
 			.then((target) => {
-				if (target) router.push(target);
+				if (target) {
+					if (continueVoice) continueVoiceInto(target);
+					router.push(target);
+				}
 				else { startingRef.current = false; setBusy(false); }
 			})
 			.catch(() => {
@@ -342,7 +367,9 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 				text={text}
 				onChange={applyText}
 				onSend={send}
+				onResume={path => router.push(path)}
 				mode={mode}
+				onMode={setMode}
 				picks={picks}
 				onOpenPicker={openPicker}
 				onClearPicks={() => applyPicks([])}
@@ -371,22 +398,7 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 						}}
 					/>
 				}
-				setupCta={
-					zeroKeys ? (
-						<ZeroKeysPill inline onOpen={() => setSetupOpen(true)} />
-					) : (
-						!configured && (
-							<button
-								type="button"
-								data-testid="setup-cta"
-								onClick={() => setSetupOpen(true)}
-								className="rounded-sm border border-border bg-card px-3 py-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50 hover:bg-accent cursor-pointer"
-							>
-								Set up your models
-							</button>
-						)
-					)
-				}
+				setupCta={(!configured || zeroKeys) && <VoiceSetup catalog={catalog} configured={configured} zeroKeys={zeroKeys} open={() => setSetupOpen(true)} />}
 			/>
 			{/* First-run setup: the send interception's landing surface — stage
 			    1 is the self-contained first-key screen (zero-keys wave). */}

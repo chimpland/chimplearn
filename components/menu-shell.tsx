@@ -38,6 +38,9 @@ import { InteractionLayerOwner, useInteractionLayer, useInteractionLayers, type 
  * a positioned menu.
  */
 
+// Menus never grow past the viewport, less the 8px edge on both sides.
+const MAX_MENU_WIDTH = "calc(100vw - 16px)";
+
 /** A MenuShell mounted = a dropdown open (fix wave, owner ruling:
  *  the settings dialog's content column locks while any menu is down —
  *  no scrolling under a dropdown). The shell stays placement-only: it
@@ -52,8 +55,8 @@ export type MenuSide = PopupSide;
 export type MenuAlign = PopupAlign;
 export type MenuPlacement = PopupPlacement;
 export function computeMenuPlacement(rect: Parameters<typeof computePopupPlacement>[0], viewport: { width: number; height: number },
-	contentHeight: number, preferredSide: MenuSide, align: MenuAlign): MenuPlacement {
-	return computePopupPlacement(rect, viewport, contentHeight, preferredSide, align);
+	contentHeight: number, preferredSide: MenuSide, align: MenuAlign, menuWidth = 0): MenuPlacement {
+	return computePopupPlacement(rect, viewport, contentHeight, preferredSide, align, undefined, menuWidth);
 }
 export const menuAnchorRect = popupAnchorRect;
 
@@ -115,8 +118,32 @@ export function MenuShell({
 	};
 	const resolvedAnchorRef = useRef<HTMLElement | null>(null);
 	useLayoutEffect(() => { resolvedAnchorRef.current = anchor() as HTMLElement | null; });
+	const returnTo = useRef<HTMLElement | null>(null);
+	const escaped = useRef(false);
+	useLayoutEffect(() => {
+		const active = document.activeElement;
+		if (active && resolvedAnchorRef.current?.contains(active)) returnTo.current = active as HTMLElement;
+	}, []);
 	const originOwner = controller.ownerOf(anchor());
-	const layer = useInteractionLayer({ kind: "popup", enabled: true, rootRef: menuRef, anchorRef: anchorRef ?? resolvedAnchorRef, ownerId: ownerId ?? originOwner?.id, onClose });
+	const layer = useInteractionLayer({
+		kind: "popup", enabled: true, rootRef: menuRef, anchorRef: anchorRef ?? resolvedAnchorRef, ownerId: ownerId ?? originOwner?.id,
+		onClose: reason => {
+			const fromMenu = menuRef.current?.contains(document.activeElement);
+			const result = onClose?.(reason);
+			escaped.current = !!fromMenu && reason === "escape" && result === "closed";
+			return result;
+		},
+	});
+	// Wait until the popup has released its keyboard layer. A new modal
+	// or a deliberate focus move always wins over this return.
+	useLayoutEffect(() => () => {
+		const opener = returnTo.current;
+		if (!escaped.current || !opener) return;
+		const generation = controller.getGeneration(), revision = controller.getFocusRevision();
+		queueMicrotask(() => {
+			if (controller.isElementEligible(opener)) controller.restoreFocus(opener, generation, revision);
+		});
+	}, [controller]);
 	const portal = controller.getPortalContainer(anchor(), ownerId ?? originOwner?.id);
 
 	// Announce open↔close for lockable surfaces (see MENU_OPEN_EVENT).
@@ -194,7 +221,7 @@ export function MenuShell({
 				data-testid={testid}
 				data-lh-menu=""
 				data-lh-menu-options={highlightOptions ? "" : undefined}
-				style={{ position: "fixed", left: 0, top: 0, visibility: "hidden" }}
+				style={{ position: "fixed", left: 0, top: 0, visibility: "hidden", maxWidth: MAX_MENU_WIDTH }}
 				className={menuClass}
 			>
 				{children}
@@ -211,7 +238,7 @@ export function MenuShell({
 			data-lh-menu-options={highlightOptions ? "" : undefined}
 			tabIndex={-1}
 			onKeyDown={onBodyKeyDown}
-			style={{ position: "fixed", zIndex: INTERACTION_LAYER_Z_BASE + layer.order, ...placed.style, maxHeight: placed.maxHeight, overflowY: "auto" }}
+			style={{ position: "fixed", zIndex: INTERACTION_LAYER_Z_BASE + layer.order, ...placed.style, maxWidth: MAX_MENU_WIDTH, maxHeight: placed.maxHeight, overflowY: "auto" }}
 			// The body is the arrow machine's focus home (input-less menus
 			// land focus here on open) — the focus STAYS, but the browser's
 			// default blue ring around it must not draw (owner, polish

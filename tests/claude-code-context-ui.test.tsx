@@ -34,17 +34,19 @@ test("compact CLI context is numeric only; effective-window explanation appears 
 	const render = (window: { model: string; tokens: number } | null) => root!.render(<StatsBar chatId="cli-session" turns={[turn]} contextTokens={42000} cliContextWindow={window} />);
 	await act(async () => render({ model: "claude-code:opus", tokens: 200000 }));
 	assert.equal(document.querySelector('[data-testid="stats-context"]')?.textContent, "42k / 200k");
-	assert(!document.body.textContent?.includes("auto-compaction"));
+	assert(!document.body.textContent?.includes("reported this context window"));
 	assert.equal(document.querySelector('[data-testid="stats-cost"]')?.textContent, "CLI");
 	const summary = document.querySelector<HTMLButtonElement>('[data-testid="stats-summary"]')!;
 	assert(!summary.textContent?.includes("window")); assert(!summary.textContent?.includes("budget"));
 	await act(async () => summary.click());
-	assert.match(document.querySelector('[data-testid="stats-detail"]')?.textContent ?? "", /Window reported by Claude Code; may be lower for auto-compaction\./);
+	assert.match(document.querySelector('[data-testid="stats-detail"]')?.textContent ?? "", /Claude Code reported this context window/);
 	assert.equal(document.querySelector('[data-testid="stats-detail"] li > span:last-child > span:last-child')?.textContent, "CLI");
 	assert.equal(document.querySelector('[data-testid="stats-context"]')?.textContent, "42k / 200k");
 	await act(async () => render(null));
+	assert.doesNotMatch(document.querySelector('[data-testid="stats-detail"]')?.textContent ?? "", /reported this context window/);
 	assert.equal(document.querySelector('[data-testid="stats-context"]')?.textContent, "42k");
 	await act(async () => render({ model: "claude-code:sonnet", tokens: 1000000 }));
+	assert.doesNotMatch(document.querySelector('[data-testid="stats-detail"]')?.textContent ?? "", /reported this context window/);
 	assert.equal(document.querySelector('[data-testid="stats-context"]')?.textContent, "42k", "another alias cannot supply this session's denominator");
 });
 
@@ -62,6 +64,6 @@ test("Antigravity context labels the native CLI, not Claude Code", async () => {
 	host = document.createElement("div"); document.body.append(host); root = createRoot(host);
 	await act(async () => root!.render(<StatsBar chatId="agy-session" turns={[]} contextTokens={1000} cliContextWindow={{ model: "antigravity:fixture", tokens: 4000 }} />));
 	await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="stats-summary"]')!.click());
-	assert.match(document.querySelector('[data-testid="stats-detail"]')?.textContent ?? "", /Window reported by Antigravity\./);
+	assert.match(document.querySelector('[data-testid="stats-detail"]')?.textContent ?? "", /Antigravity reported this context window/);
 	assert(!document.querySelector('[data-testid="stats-detail"]')?.textContent?.includes("Claude Code"));
 });

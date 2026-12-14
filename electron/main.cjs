@@ -47,7 +47,8 @@ const path = require("node:path");
 // renderer owns the number; this is the IPC widen target).
 const SIDEBAR_AUTOCLOSE = 928;
 
-const PRODUCT_NAME = "LearnHarness";
+const voiceBuild = app.isPackaged && require("../package.json").lhVoice === true;
+const PRODUCT_NAME = voiceBuild ? "Chimplearn" : "LearnHarness";
 
 // APP NAME → userData (owner, 2026-10-10): the Application Support dir is
 // exactly "LearnHarness" in dev AND packaged. Packaged Electron would
@@ -56,6 +57,13 @@ const PRODUCT_NAME = "LearnHarness";
 // Must run before the LH_DEV_URL suffix below — dev becomes
 // "LearnHarness-dev".
 app.setName(PRODUCT_NAME);
+if (voiceBuild) {
+	// Keep the existing sessions and model configuration.
+	const profile = path.join(app.getPath("appData"), "LearnHarness Voice");
+	fs.mkdirSync(profile, { recursive: true });
+	app.setPath("userData", profile);
+	app.setPath("sessionData", profile);
+}
 const AUTH_FILE = () => path.join(app.getPath("userData"), "auth.json");
 const DATA_DIR = () => path.join(app.getPath("userData"), "data");
 
@@ -238,6 +246,7 @@ function startServer(port) {
 					// settings-page key change until restart; env wins over file).
 					LH_AUTH_FILE: AUTH_FILE(),
 					LH_DESKTOP_SERVER: "1",
+					LH_CHIMPLEARN: voiceBuild ? "1" : "0",
 					LH_DESKTOP_API_SECRET: desktopAPISecret,
 				},
 				stdio: ["ignore", "pipe", "pipe", "ipc"],
@@ -352,6 +361,7 @@ function createWindow(url, beforeLoad) {
 			sandbox: true,
 			nodeIntegration: false,
 			...(process.env.LH_DEV_URL ? { additionalArguments: ["--lh-web-subscriptions"] } : {}),
+			...(voiceBuild && process.platform === "darwin" ? { additionalArguments: ["--lh-voice"] } : {}),
 			preload: path.join(__dirname, "preload.cjs"),
 		},
 		// Live-resize + first-paint flash (owner, 2026-09-17): during a resize
@@ -388,11 +398,15 @@ function createWindow(url, beforeLoad) {
 	const allowedPermissions = new Set(["media", "clipboard-sanitized-write", "local-fonts"]);
 	const fromOwnOrigin = (origin, permission) =>
 		origin === allowedOrigin() && allowedPermissions.has(permission);
-	session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) => {
+	const canUseCamera = (wc, details) => voiceBuild && details?.isMainFrame === true && wc &&
+		trustedAppWindows.has(BrowserWindow.fromWebContents(wc));
+	session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+		if (permission === "media" && details.mediaTypes?.includes("video") && !canUseCamera(wc, details)) return callback(false);
 		const requestOrigin = details.requestingUrl ? new URL(details.requestingUrl).origin : null;
 		callback(fromOwnOrigin(requestOrigin, permission));
 	});
-	session.defaultSession.setPermissionCheckHandler((_wc, permission, origin) => {
+	session.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) => {
+		if (permission === "media" && details?.mediaType === "video" && !canUseCamera(wc, details)) return false;
 		return fromOwnOrigin(origin, permission);
 	});
 
@@ -542,7 +556,7 @@ function installUpdateNow() {
 }
 
 function setupAutoUpdater() {
-	if (!app.isPackaged) {
+	if (!app.isPackaged || voiceBuild) {
 		log("auto-update: dev build — updater disabled");
 		reportUpdateStatus("disabled");
 		return;
@@ -642,7 +656,7 @@ function installMenu() {
 			submenu: [
 				{ role: "about" },
 				// Manual checks report their result in Settings → General.
-				{ label: "Check for Updates…", click: () => checkForUpdatesFromMenu() },
+				...(voiceBuild ? [] : [{ label: "Check for Updates…", click: () => checkForUpdatesFromMenu() }]),
 				{ type: "separator" },
 				{ role: "hide" },
 				{ role: "hideOthers" },
@@ -706,7 +720,7 @@ async function main() {
 		devUrl: process.env.LH_DEV_URL, env: process.env,
 		packagedDataDir: DATA_DIR(), repoRoot: path.join(__dirname, ".."),
 	});
-	appearance = readAppearance(dataDir);
+	appearance = readAppearance(dataDir, voiceBuild);
 	nativeTheme.themeSource = themeSourceFor(appearance.mode);
 
 	// Dev mode: point at a running `next dev` server (LH_DEV_URL) — no
@@ -769,6 +783,27 @@ async function main() {
 
 	// Renderer controls contain no token/URL/code operation. The separate server
 	// child is the only recipient of credential leases over inherited IPC.
+	if (voiceBuild && process.platform === "darwin") {
+		const values = require("./voice-values.cjs").voiceValues(app.getPath("userData"));
+		ipcMain.handle("lh:voice:values", (event, scope, rows) => {
+			if (!trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow)) return null;
+			return values(scope, rows);
+		});
+		const trusted = event => trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender))
+			&& trustedSender(event, new URL(url).origin, BrowserWindow);
+		require("./tutorial.cjs").registerTutorial({ ipcMain, trusted, directory: app.getPath("userData") });
+		const progress = require("./study-progress.cjs").studyProgress(app.getPath("userData"));
+		ipcMain.handle("lh:study:progress", (event, update) => trusted(event) ? progress(update) : null);
+		const closePage = require("./study-page.cjs").registerStudyPage({
+			ipcMain, trusted, binary: path.join(process.resourcesPath, "StudyPage"),
+		});
+		app.on("before-quit", closePage);
+		const closeSpeech = require("./voice-speech.cjs").registerVoiceSpeech({
+			ipcMain, trusted,
+			binary: path.join(process.resourcesPath, "VoiceTranscriber"),
+		});
+		app.on("before-quit", closeSpeech);
+	}
 	ipcMain.handle("lh:chatgpt:control", async (event, command) => {
 		if (!trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow)) return { error: "Untrusted desktop request." };
 		if (!chatgpt || !serverProcess?.connected) return { available: false, pending: false, activeId: null, accounts: [], error: "ChatGPT sign-in requires the desktop app's private server connection. Browser-only and externally launched development servers keep API-key connections." };
@@ -855,7 +890,9 @@ async function main() {
 		const fromFirstWindow = event => !firstWindow.isDestroyed() && event.sender === firstWindow.webContents &&
 			trustedSender(event, new URL(url).origin, BrowserWindow);
 		let messages;
-		if (app.isPackaged && !devUrl) {
+		// The Chimplearn build has its own release cycle. Don't fetch
+		// upstream announcements from an idle local lesson window.
+		if (app.isPackaged && !devUrl && !voiceBuild) {
 			const { dismissalStore, startMessages } = require("./startup-messages.cjs");
 			messages = startMessages(firstWindow, dismissalStore(app.getPath("userData")));
 		}

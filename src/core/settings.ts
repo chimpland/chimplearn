@@ -445,8 +445,7 @@ export interface AppearanceSettings {
 	/** Per-color overrides on top of the theme (null/absent = the theme's).
 	 *  Preserved across theme switches. Bold/italic live in mdRendering. */
 	colors?: AppearanceColorOverrides;
-	/** The main reading font (everything that is Source Sans 3 today), by
-	 *  name — user-chosen from installed fonts. null = Source Sans 3. */
+	/** Bundled or installed reading family. Null follows the theme. */
 	fontFamily?: string | null;
 	/** Reading font size in px (12–24, default 16). Headings render as
 	 *  multiples of this, so one knob scales the document coherently. */

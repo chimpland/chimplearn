@@ -16,7 +16,7 @@
 import { useRef, useState } from "react";
 import { CheckIcon, DownloadIcon, Trash2Icon, UploadIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { exportThemeFile, type AppearanceSettings, type Theme } from "@/src/core";
+import { exportThemeFile, themeReadingFont, type AppearanceSettings, type Theme } from "@/src/core";
 
 /** The selected card's frame: a 2px gap in the dialog surface, then a 1px
  *  ring in the theme accent (the check by the name does the rest). */
@@ -35,14 +35,17 @@ function Dot({ color, edge }: { color: string; edge?: string }) {
 /** The literal-color miniature: never reads the page tokens. */
 function Preview({ theme }: { theme: Theme }) {
 	const c = theme.colors;
+	const chimpland = themeReadingFont(theme.id) === "Lexend Deca";
 	return (
 		<span
 			aria-hidden
 			className="flex h-11 items-center justify-between rounded-md border px-3"
 			style={{ background: c.background, borderColor: c.border }}
 		>
-			<span className="font-prose text-xl font-semibold" style={{ color: c.text }}>
-				Aa <i className="font-normal" style={{ color: c.accent }}>ai</i>
+			<span className="font-prose text-xl font-semibold" style={{ color: c.text, fontFamily: chimpland ? "var(--cl-sans)" : undefined }}>
+				Aa <i className="font-normal" style={chimpland
+					? { color: c.accent, font: "1.65rem/1 var(--cl-hand)" }
+					: { color: c.accent }}>ai</i>
 			</span>
 			<span className="flex gap-1.5">
 				<Dot color={c.surface} edge={c.border} />

@@ -161,7 +161,7 @@ async function readEvidenceFile(id: string, maxFileBytes: number, signal: AbortS
 	}
 }
 
-function listChats(projectMessages?: (record: StoredChatRecord) => readonly LhMessage[]): ChatSummary[] {
+function listChats(projectMessages?: (record: StoredChatRecord) => readonly LhMessage[], options?: { strict?: boolean }): ChatSummary[] {
 	try {
 		fs.mkdirSync(PATHS.chats, { recursive: true });
 		return fs
@@ -206,7 +206,8 @@ function listChats(projectMessages?: (record: StoredChatRecord) => readonly LhMe
 			})
 			.filter((s) => s !== null)
 			.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-	} catch {
+	} catch (error) {
+		if (options?.strict) throw error;
 		return [];
 	}
 }

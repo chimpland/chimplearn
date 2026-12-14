@@ -1,26 +1,39 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/lh_banner_dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/lh_banner_light.png">
-    <img src="docs/assets/lh_banner_light.png" alt="LearnHarness" width="640">
-  </picture>
-</p>
+<p align="center"><img src="build/chimplearn/Chimplearn.png" width="112" alt="Chimplearn icon"></p>
 
-<p align="center"><strong>An agent harness for learning.</strong></p>
+# Chimplearn
 
-<p align="center">
-  <a href="https://learnharness.ai">Download</a> ·
-  <a href="#how-it-works">How it works</a> ·
-  <a href="docs/README.md">Documentation</a> ·
-  <a href="https://github.com/amosblomqvist/learnharness/issues">Issues</a> ·
-  <a href="https://discord.gg/5tCHHQEB2e">Discord</a>
-</p>
+A voice-first physics notebook and tutor for Apple Silicon Macs. Chimplearn is an independent fork of [LearnHarness](https://github.com/amosblomqvist/learnharness). It keeps the upstream teaching, practice and knowledge graph and adds local speech, a calculating notebook and an illustrated Study room.
 
-LearnHarness uses AI agents to plan and teach lessons from your current understanding to your goal. It builds a detailed picture of what you understand and how you reason. That picture is updated as you learn.
+[Build for Mac](#build-chimplearn-for-mac) · [Voice and keyboard guide](docs/voice.md) · [Study room](docs/study-room.md) · [LearnHarness documentation](docs/README.md)
 
-Instead of just giving you an explanation, it uses your answers and thinking to decide what you need next. Teaching builds understanding one reasoning step at a time. Practice makes it usable. A persistent knowledge graph carries it across sessions.
+Start with **The runaway banana**, a read-only sample lesson. It opens once per Mac profile and you can reopen it from **Sample lesson** on Home. All the thinking, answers, worked steps and tutor feedback are examples. Skip it with Escape at any time.
 
-![LearnHarness teaching session](docs/assets/teaching-session.png)
+![The runaway banana lesson with a completed question, an incorrect prediction and handwritten pointers](docs/assets/chimplearn-sample.png)
+
+## Think out loud
+
+- **Work at your own pace.** Start the microphone explicitly, pause mid-equation or type. Say “five times thirty-two”, “distance of one equals this”, then “distance one divided by four”. The notebook calculates 160, saves it as a variable and uses it to get 40.
+- **Check the work.** Edit a line, ask for a correction, undo a change or graph the motion. Local calculations, inferred previews and model edits carry different labels.
+- **Answer by voice.** “C” selects an option. “Submit C with 85 percent confidence” submits it. You can also work through multipart free-response problems and explain your reasoning.
+- **Revisit an idea.** Review past questions, teach Pip, compare motion graphs, run an experiment, or try the weather balloon quest. Desk Coach can read a page locally when you enable the camera.
+
+![Calculations and saved variables on the notebook page in dark mode](docs/assets/chimplearn-notebook.png)
+
+## Build Chimplearn for Mac
+
+Use Apple Silicon, macOS 26 or later, Xcode with the macOS 26 SDK or newer, Node.js and npm. This checkout has been tested with Node 22 for packaging and Node 26 for the test suite.
+
+```sh
+git clone https://github.com/chimpland/chimplearn.git
+cd chimplearn
+npm ci
+npm run plugins:setup
+npm run desktop:chimplearn
+```
+
+The build prints the path to a locally signed `Chimplearn.app` under `dist/voice.*/`. It leaves installed apps alone. This Mac build uses its own profile, has automatic updates disabled and is not notarized. [LearnHarness releases](https://github.com/amosblomqvist/learnharness/releases) are the original upstream application.
+
+On-device speech may need an Apple language download. Local notebook calculations and the sample require no model or API key. Connect your own provider for tutor sessions, model edits and generated quests. See the [setup guide](docs/voice.md#first-session) for speech, provider choices and privacy.
 
 ## How it works
 
@@ -43,25 +56,17 @@ Future teaching sessions can read the graph instead of starting from scratch. Pr
 
 ![LearnHarness knowledge graph](docs/assets/knowledge-graph.png)
 
-## Download and get started
+## Tutor setup
 
-**[Download from learnharness.ai](https://learnharness.ai)** · [GitHub Releases](https://github.com/amosblomqvist/learnharness/releases)
-
-- **macOS (Apple Silicon):** signed and notarized DMG. Drag the app to Applications.
-- **Windows (x64):** run the installer. It is currently unsigned; Windows may show an “unknown publisher” or SmartScreen warning.
-- **Linux (x64):** make the AppImage executable and open it, or install the Debian/Ubuntu `.deb`.
-
-Choose your models, then start a session with what you want to understand. You can use provider API keys, supported subscription connections in the desktop app, an installed [Claude Code CLI](docs/claude-code.md), or a [custom OpenAI-compatible endpoint](docs/custom-providers.md), including a local model server. Dictation supports cloud services, a custom transcription server, and on-device Parakeet with an explicitly downloaded speech model. Web search uses separate service keys. Web research can use a Tavily, Brave, Exa, Firecrawl, or Ollama key in Settings → Providers → Search. Ollama search uses its hosted service, not a local model server.
+Choose your models, then start a session with what you want to understand. You can use provider API keys, supported subscription connections in the desktop app, an installed [Claude Code CLI](docs/claude-code.md), or a [custom OpenAI-compatible endpoint](docs/custom-providers.md), including a local model server. Optional Deepgram cloud dictation and web search use separate service keys. Web research can use a Tavily, Brave, Exa, Firecrawl, or Ollama key in Settings → Providers → Search. Ollama search uses its hosted service, not a local model server.
 
 See [Getting started](docs/getting-started.md) for model setup, dictation, files, and notes imports, and [context, caching, and costs](docs/compaction-accounting.md) for advanced cache preferences.
-
-All three platforms support in-app updates.
 
 ## Your keys, your data
 
 - **Your keys and models.** No LearnHarness subscription or markup. Billing depends on your provider, CLI configuration, subscription, or local setup. The live cost meter estimates known API costs, not subscription, CLI, or custom-endpoint charges.
 - **Local storage.** Your chats, graph, settings, and API keys live on your machine. Learning records are plain files you can inspect.
-- **External services.** Models run through your configured providers. Model requests send the context needed for the task; web research and dictation also contact external services. Local storage does not mean offline processing.
+- **External services.** Models run through your configured providers. Model requests send the context needed for the task; web research and cloud dictation also contact external services. Local storage does not mean offline processing.
 - **Inspectable behavior.** System prompts are visible and editable. The app is open source under the AGPL-3.0 license.
 
 ## Development and support
@@ -77,12 +82,8 @@ See the [documentation index](docs/README.md) for all guides, [development](docs
 
 For trusted local plugins, start with the [authoring guide and capability map](docs/plugin-authoring.md). It links the question, practice-problem, submission, view-context and UI contracts. Use [`examples/plugins/`](examples/plugins/) for small runnable templates, [`plugins/`](plugins/) for feature source projects, and the [host architecture](docs/plugin-architecture.md) for internals.
 
-Questions, bug reports, and feature requests: [GitHub Issues](https://github.com/amosblomqvist/learnharness/issues).
+Keep credentials, learner files and private questions out of public reports. See the [upstream security policy](SECURITY.md) for issues shared with LearnHarness.
 
-Security vulnerabilities: report privately as described in [SECURITY.md](SECURITY.md), not in public issues.
+## License and credits
 
-## License
-
-[AGPL-3.0](LICENSE)
-
-The app is free and open forever. If we ever charge for anything, it will be for convenience — managed keys, hosting — never for features you can run locally.
+Chimplearn is distributed under [AGPL-3.0-only](LICENSE). It builds on [LearnHarness](https://github.com/amosblomqvist/learnharness) by Amos Blomqvist and contributors, including the [Antigravity ACP contribution](https://github.com/amosblomqvist/learnharness/pull/1045). Chimpland’s modifications through December 14, 2026 include the Mac speech and page readers, notebook, Study room, teaching changes, visual design and sample lesson. The original copyright and license notices remain in the source.

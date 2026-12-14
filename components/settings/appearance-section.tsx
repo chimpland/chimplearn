@@ -23,7 +23,7 @@
  * it). In a plain dev browser the API is absent → a small curated list
  * + a footer that says exactly that — never a fabricated system list.
  * The custom-family input inside the menu is the manual escape path.
- * Empty/unset keeps meaning Source Sans 3.
+ * Empty/unset follows the chosen theme's reading font.
  *
  * Overrides live in two homes by design: `background` and
  * `mdRendering.boldColor/italicColor` keep their pre-theme keys (existing
@@ -41,6 +41,7 @@ import {
 	TRANSCRIPT_WIDTH_STEP_REM,
 	resolveSettings,
 	THEME_COLOR_KEYS,
+	themeReadingFont,
 	type AppearanceSettings,
 	type DisclosureKind,
 	type GraphSettings,
@@ -123,7 +124,9 @@ export const CURATED_FALLBACK_FONTS: readonly string[] = [
 	"Helvetica",
 	"Helvetica Neue",
 	"JetBrains Mono",
+	"Lexend Deca",
 	"Menlo",
+	"Reenie Beanie",
 	"Times New Roman",
 	"Trebuchet MS",
 	"Verdana",
@@ -141,8 +144,8 @@ function localFontsApi(): LocalFontsApi | null {
 	return (window as unknown as { queryLocalFonts?: LocalFontsApi }).queryLocalFonts ?? null;
 }
 
-/** Compose the reading-font pick: null (or blank) = the factory
- *  Source Sans 3; otherwise the family verbatim (trimmed — the
+/** Compose the reading-font pick: null (or blank) = the theme default,
+ *  otherwise the family verbatim (trimmed — the
  *  sanitizer trims again server-side). Pure — exported for tests. */
 export function composeFontFamily(
 	appearance: AppearanceSettings | undefined,
@@ -256,6 +259,7 @@ export function AppearanceSection({
 	onSectionChange: (next: AppearanceSettings) => boolean | Promise<boolean>;
 }) {
 	const { appearance: resolved, activeTheme, colors, themes, refreshThemes } = useAppearance();
+	const defaultFont = themeReadingFont(activeTheme.id) ?? DEFAULT_READING_FONT;
 	const md = appearance?.mdRendering;
 
 	// The font dropdown's open state + its enumeration cache. undefined =
@@ -292,7 +296,6 @@ export function AppearanceSection({
 							// render whether or not the OS has them), but only
 							// when the OS list was actually read.
 							const families = [...new Set(installed.length ? [...installed, ...Object.keys(BUNDLED_READING_FONTS)] : [])]
-								.filter((f) => f !== DEFAULT_READING_FONT)
 								.sort((a, b) => a.localeCompare(b));
 							if (families.length === 0) {
 								// Resolved-but-empty: not a failure the catch sees —
@@ -386,7 +389,7 @@ export function AppearanceSection({
 			<p className="mt-5 mb-2 text-xs uppercase tracking-widest text-muted-foreground">Typography</p>
 			<SettingsRow
 				label="Reading font"
-				hint={`Empty = ${DEFAULT_READING_FONT}`}
+				hint={`Theme default · ${defaultFont}`}
 				testid="row-font"
 			>
 				<span ref={fontMenuOpen ? menuAnchorRef : undefined} className="relative flex items-center gap-2">
@@ -399,7 +402,7 @@ export function AppearanceSection({
 					{(() => {
 						const triggerButton = (
 							<SettingsMenuTrigger
-								value={appearance?.fontFamily || DEFAULT_READING_FONT}
+								value={appearance?.fontFamily || defaultFont}
 								aria-label="Reading font"
 								aria-expanded={fontMenuOpen}
 								data-testid="font-trigger"
@@ -424,7 +427,8 @@ export function AppearanceSection({
 							menuClass="flex w-[18rem] flex-col gap-0.5 rounded-xl border border-border bg-card p-2 text-xs shadow-xl"
 						>
 							<FontMenuList
-								families={localFonts === undefined ? undefined : (localFonts ?? [...CURATED_FALLBACK_FONTS])}
+								defaultFamily={defaultFont}
+								families={localFonts === undefined ? undefined : (localFonts ?? [...CURATED_FALLBACK_FONTS, DEFAULT_READING_FONT]).filter(f => f !== defaultFont)}
 								effectiveFamily={appearance?.fontFamily ?? null}
 								onPick={pickFont}
 								footer={

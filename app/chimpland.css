@@ -1,0 +1,281 @@
+/* Same Lexend Deca release as ChimpRead (v25), with the full weight axis.
+   Ranges from @fontsource-variable/lexend-deca 5.2.10. Keep all faces
+   available to the reading font picker, even on other themes. */
+@font-face {
+	font-family: "Lexend Deca";
+	font-weight: 100 900;
+	src: url("/fonts/lexend-deca-vietnamese.woff2") format("woff2");
+	font-display: swap;
+	unicode-range: U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB;
+}
+@font-face {
+	font-family: "Lexend Deca";
+	font-weight: 100 900;
+	src: url("/fonts/lexend-deca-latin-ext.woff2") format("woff2");
+	font-display: swap;
+	unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+	font-family: "Lexend Deca";
+	font-weight: 100 900;
+	src: url("/fonts/lexend-deca.woff2") format("woff2");
+	font-display: swap;
+	unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+	font-family: "Reenie Beanie";
+	src: url("/fonts/reenie-beanie.ttf") format("truetype");
+	font-display: swap;
+}
+@font-face {
+	font-family: "CMU Serif";
+	src: url("/fonts/cmunrm.woff") format("woff");
+	font-display: swap;
+}
+@font-face {
+	font-family: "CMU Serif";
+	src: url("/fonts/cmunbx.ttf") format("truetype");
+	font-weight: 700;
+	font-display: swap;
+}
+:root {
+	--cl-sans: "Lexend Deca", var(--font-sans3, "Source Sans 3"), ui-rounded, system-ui, sans-serif;
+	--cl-hand: "Reenie Beanie", "Bradley Hand", cursive;
+	--cl-serif: "CMU Serif", "lh-cmu", "Lexend Deca", serif;
+}
+.cl-brand-name { display: none; }
+
+/* The same switch drives first paint and live changes in Appearance.
+   Explicit reading/title fonts and color overrides still win inline. */
+html:is([data-lh-theme="chimpland"], [data-lh-theme="chimpland-paper"]) {
+	--font-ui: var(--cl-sans);
+	--font-prose: var(--cl-sans);
+	--font-title: var(--cl-serif);
+	--lh-prose-leading: 1.65;
+	--cl-edge: color-mix(in srgb, var(--border) 76%, transparent);
+	--cl-tint: color-mix(in srgb, var(--lh-accent) 10%, var(--card));
+	--cl-inset: color-mix(in srgb, var(--card) 54%, var(--background));
+	--cl-cta: color-mix(in srgb, var(--foreground) 95%, #9c8c66);
+	--cl-shadow: 0 10px 32px light-dark(#472d1510, #0004);
+	--cl-ease: 150ms ease-out;
+
+	.font-ui { font-family: var(--font-ui); }
+	.font-title { font-family: var(--font-title); font-weight: 400; letter-spacing: -.025em; }
+	.lh-prose :where(h1, h2, h3, h4, h5, h6) { font-family: var(--font-title); letter-spacing: -.015em; }
+	/* Short technical values and code retain the mono face. Session and
+	   node names in confirmation dialogs are the same as in the sidebar. */
+	:is([data-testid="node-name-code"], [data-testid="node-names-code"], [data-testid="session-name-code"],
+		[data-testid="source-deletion-names"], [data-testid="graph-context-body"] .font-mono,
+		[data-testid="metadata-box"] dd) { font-family: var(--font-ui); }
+	.lh-confidence-value { min-width: 3em; }
+	:is(.voice-home, .voice-field, .voice-view-toggle, .voice-waiting) { --voice-ink: var(--lh-accent); }
+	:is(.study-panel, .study-launch, .study-shortcut) { --study-accent: var(--lh-accent); }
+	:is(.voice-field, .voice-view-toggle, .study-panel, .sidebar-motion, [data-testid="settings-dialog"]) :is(button, a, select):focus-visible {
+		outline: 2px solid var(--lh-accent);
+		outline-offset: -2px;
+	}
+	::selection { background: color-mix(in srgb, var(--lh-accent) 25%, transparent); }
+
+	.voice-home { padding-block: clamp(3.5rem, 7.5dvh, 6rem) 1.5rem; background: none; }
+	.voice-home::before {
+		mask-image: none;
+		background: radial-gradient(ellipse at 46% 16%, #1e3142 0%, transparent 59%);
+	}
+	.cl-wordmark { font: 400 76px var(--cl-sans); }
+	.voice-intro h1.font-title {
+		font: 400 clamp(1.4rem, 4cqi, 1.85rem)/1 var(--cl-hand);
+		letter-spacing: 0;
+	}
+	.voice-entry .voice-launch {
+		background: var(--cl-cta); color: var(--background);
+		box-shadow: 0 0 0 4px color-mix(in srgb, var(--foreground) 7%, transparent);
+		transition: background var(--cl-ease), transform var(--cl-ease), box-shadow var(--cl-ease);
+	}
+	.voice-launch:hover:not(:disabled) {
+		background: var(--foreground); transform: translateY(-2px);
+		box-shadow: 0 0 0 5px color-mix(in srgb, var(--foreground) 12%, transparent);
+	}
+	.voice-field .voice-launch:focus-visible { outline-offset: 5px; }
+	.voice-launch:active:not(:disabled) { transform: translateY(0); }
+	.voice-view-toggle, .voice-waiting { background: var(--cl-inset); border-radius: 2rem; }
+	.voice-source-picker { margin: .8rem .35rem; font-size: .75rem; }
+	.voice-source-picker select { padding: .12rem; }
+	.voice-source-picker option { color: var(--foreground); background: var(--card); }
+
+	.voice-recent button { border-color: var(--cl-edge); transition: background-color var(--cl-ease); }
+	.voice-lesson-number { background: var(--cl-tint); }
+	@media (max-height: 760px) {
+		.voice-recent { margin-top: 1.15rem; }
+		.voice-recent button { padding-block: .5rem; }
+		.voice-source-picker { margin-block: .5rem; }
+	}
+
+	/* Window, lesson, and settings navigation. Keep native drag regions,
+	   session tree indents and the dock's measurements intact. */
+	.sidebar-motion > div { background: var(--cl-inset); }
+	.sidebar-motion .lh-lights-gutter { container: window-strip / inline-size; }
+	.sidebar-motion [aria-label="Home"] { width: auto; gap: .35rem; padding: .12rem .35rem .12rem .12rem; }
+	.sidebar-motion [aria-label="Home"] img { width: 1.8rem; height: 1.8rem; border-radius: 24%; }
+	.cl-brand-name { display: block; font: .95rem/1 var(--cl-sans); letter-spacing: .025em; }
+	@container window-strip (max-width: 10.8rem) {
+		.cl-brand-name { display: none; }
+	}
+	.sidebar-motion :is([data-testid="new-session"], [data-testid="new-session-practice"]) {
+		letter-spacing: 0; text-transform: none; color: var(--foreground); font-size: .875rem;
+		background: var(--card); border: 1px solid var(--cl-edge); border-radius: .65rem; padding: .5rem .7rem;
+	}
+	.sidebar-motion :is([data-testid="new-session"], [data-testid="new-session-practice"]):hover { background: var(--accent); }
+	.sidebar-motion [data-testid="new-session"] svg { color: var(--lh-accent); }
+	.sidebar-motion [data-testid="new-session-practice"] svg { color: var(--lh-success); }
+	:is([data-testid="session-kind-filter"], [data-testid="home-mode-switch"]) { border-radius: .68rem; background: var(--cl-inset); }
+	:is([data-testid="session-kind-filter"], [data-testid="settings-nav"], [data-testid="home-mode-switch"]) button { border-radius: .5rem; }
+	[data-testid="home-mode-switch"] button { font-size: .76rem; text-transform: none; letter-spacing: 0; padding: .25rem .55rem; }
+	[data-testid="home-mode-switch"] button.bg-accent { color: var(--lh-accent); background: var(--cl-tint); }
+	[data-testid="session-search"] { border-radius: .65rem; }
+	.sidebar-motion button[data-session-id].bg-accent {
+		background: var(--cl-tint); box-shadow: inset 2px 0 var(--lh-accent);
+	}
+	.sidebar-motion button[data-session-id].bg-accent .truncate { color: var(--lh-accent); }
+	[data-plugin-chrome-title], input[aria-label="Session title"] { font-weight: 700; }
+	:is([data-testid="phase-chip"], [data-testid="plan-chip"]) {
+		font: .78rem/1.45 var(--font-ui); letter-spacing: 0; text-transform: none; padding: .28rem .65rem;
+	}
+	[data-testid="plan-chip"][aria-expanded="true"] { background: var(--cl-tint); color: var(--lh-accent); }
+	[data-testid="settings-dialog"] { border-radius: 1.1rem; box-shadow: var(--cl-shadow); }
+	[data-testid="settings-dialog"] > header { background: var(--cl-inset); }
+	[data-testid="settings-nav"] { background: var(--cl-inset); }
+	[data-testid="settings-nav"] button[aria-current="true"] { background: var(--cl-tint); color: var(--lh-accent); }
+	/* Leave the learner's own explanation readable beside the correction. */
+	:is([data-testid="your-thinking"], [data-testid="reading-thinking-block"]) .lh-prose,
+	[data-testid="answered-card"] [data-option-letter],
+	[data-testid="theme-hint"],
+	[data-testid="group-colors"] > div:first-child p > span { color: var(--muted-foreground); }
+	[data-testid="settings-content"] :is(input:not([type="checkbox"],[type="range"]),select) { border-radius: .5rem; }
+	[data-testid="row-theme"] > .grid { grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); }
+	[data-testid^="theme-card-"] { border-radius: .85rem; }
+	[data-testid^="theme-card-"][aria-pressed="true"] { border-color: var(--lh-accent); background: var(--cl-tint); }
+	[data-testid^="theme-card-"] .truncate { white-space: normal; overflow-wrap: anywhere; line-height: 1.28; }
+
+	/* Answer sheet, options and notebook. Keep KaTeX, code and editable
+	   text in their own fonts. Handwriting is only for short annotations. */
+	[data-attachment-composer] {
+		box-shadow: var(--cl-shadow); border-radius: 1.1rem;
+		transition: border-color var(--cl-ease), box-shadow var(--cl-ease);
+	}
+	[data-attachment-composer]:focus-within { border-color: color-mix(in srgb, var(--foreground) 18%, var(--border)); }
+	:is([data-testid="answer-field"], [data-testid="thinking-field"], [data-testid="practice-thinking-field"]) {
+		background: var(--cl-inset); border-color: var(--border); border-radius: .82rem;
+	}
+	:is([data-testid="answer-field"], [data-testid="thinking-field"], [data-testid="practice-thinking-field"]):focus-within {
+		border-color: color-mix(in srgb, var(--lh-accent) 55%, var(--border));
+	}
+	:is([data-testid="answer-field"], [data-testid="thinking-field"], [data-testid="practice-thinking-field"]) > .uppercase {
+		font: 400 .77rem/1.4 var(--font-ui); text-transform: none; letter-spacing: .02em; color: var(--lh-accent);
+	}
+	:is([data-testid="question-dock"], [data-testid="practice-dock"]) button[type="submit"] {
+		border-radius: 2rem; padding-inline: 1.1rem; font-weight: 400;
+	}
+	[data-question-options] [data-kbdrow] { border-radius: .7rem; }
+	[data-question-options] [data-kbdrow][aria-checked="true"] { border-color: var(--lh-accent); background: var(--cl-tint); }
+	[data-question-options] [aria-checked="true"] > :first-child { border-color: var(--lh-accent); background: var(--lh-accent); color: var(--background); }
+	.question-option-mark { width: 1.45rem; height: 1.45rem; }
+	.question-option-mark > span, [data-option-letter] { font: .8rem/1 var(--font-ui); }
+	[aria-checked="false"] [data-option-letter] { color: var(--foreground); }
+	[data-testid="answered-card"] { background: var(--cl-inset); border-radius: 1rem; }
+	[data-testid="answered-card"] > .lh-prose.whitespace-pre-wrap {
+		padding: .58rem .9rem; border-inline-start: 2px solid var(--lh-accent);
+		border-radius: 0 .65rem .65rem 0; background: var(--cl-tint);
+	}
+	.voice-pad { background: transparent; }
+	.voice-topic .voice-pad { background: var(--card); border-color: var(--border); box-shadow: var(--cl-shadow); }
+	.voice-heading { text-transform: none; font-size: .85rem; letter-spacing: 0; }
+	.voice-tools button { border-radius: .5rem; }
+	.voice-paper {
+		--paper-rule: color-mix(in srgb, light-dark(#58829d, #99afc5) 16%, transparent);
+		--paper-margin: color-mix(in srgb, #e58c78 42%, transparent);
+		--sheet-surface: light-dark(#fffdf7, #131314);
+		background-color: var(--sheet-surface);
+	}
+	.voice-paper .voice-step[data-part-heading] > div { font: 400 1.85rem/1 var(--cl-hand); }
+	.voice-work .voice-step { font-weight: 400; }
+	.voice-values { background-color: color-mix(in srgb, var(--lh-accent) 4%, transparent); }
+	.voice-values h3 {
+		font: 400 1.75rem/1 var(--cl-hand); letter-spacing: 0; text-transform: none;
+	}
+	.voice-step[data-kind="calculation"] { font-weight: 400; }
+	.voice-index, .voice-reference { font-variant-numeric: tabular-nums; }
+	.voice-footer, .voice-confirm, .voice-keyboard, .voice-notice, .voice-auto { font: .78rem/1.45 var(--font-ui); }
+	.voice-footer button, .voice-confirm button, .voice-keyboard button, .voice-notice button, .voice-help button {
+		padding: .44rem .85rem; border-radius: 2rem; font-weight: 400;
+	}
+	.voice-footer .voice-submit, .voice-confirm button:last-child { color: var(--background); background: var(--cl-cta); }
+	.voice-help dt { color: var(--lh-accent); text-transform: none; letter-spacing: .02em; }
+	.voice-help dd { font-size: .84rem; line-height: 1.55; }
+
+	/* Study room */
+	.study-panel { background: var(--cl-inset); }
+	.study-panel > header h2 { font: 400 1.45rem/1.2 var(--font-title); }
+	.study-panel > header span { background: var(--cl-tint); padding: .3rem .58rem; border-radius: 2rem; font-weight: 400; }
+	.study-panel > footer { background: var(--cl-inset); font: .75rem/1.5 var(--font-ui); color: var(--muted-foreground); }
+	.study-title { letter-spacing: -.02em; }
+	.study-activities { background: var(--card); border-radius: 1rem; }
+	.study-activity strong { font: 400 .97rem/1.4 var(--font-ui); }
+	.study-activity small { font-size: .8rem; line-height: 1.45; }
+	.study-panel button.study-shortcut, .voice-field button.study-shortcut { font: .8rem/1.3 var(--font-ui); }
+	.study-panel .study-number { border-radius: 50%; font-family: var(--font-ui); }
+
+	@media (prefers-reduced-motion: reduce) {
+		.voice-launch, .voice-field .study-launch button, .voice-recent button, [data-attachment-composer] { transition: none; }
+		.voice-launch:hover:not(:disabled) { transform: none; }
+	}
+}
+
+html[data-lh-theme="chimpland-paper"] .voice-home::before {
+	display: block;
+	mask-image: none;
+	background: radial-gradient(ellipse at 80% 0%, #fff7de 0%, transparent 41%),
+		linear-gradient(#dfecf1 0%, transparent 58%);
+}
+
+/* The settings frame shares the available space with its own navigation.
+   On a compact page the native picker keeps every section one step away. */
+[data-testid="settings-dialog"] { container: preferences / inline-size; }
+[data-testid="settings-content"] { container: preference-page / inline-size; min-width: 0; overflow-wrap: anywhere; }
+[data-testid="add-provider-menu"] { container: provider-picker / inline-size; }
+@container provider-picker (max-width: 16rem) {
+	[data-testid="provider-list"] button { flex-direction: column; align-items: flex-start; gap: .12rem; }
+	[data-testid="provider-list"] button span { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+}
+.settings-jump { display: none; }
+@container preferences (max-width: 44rem) {
+	[data-testid="settings-nav"] { display: none; }
+	[data-testid="settings-dialog"] > header { gap: .6rem; padding-inline: .85rem; }
+	[data-testid="settings-dialog"] > header h2 { font-size: 1.3rem; }
+	.settings-jump {
+		display: block; padding: .34rem .56rem; font: 500 .83rem/1.4 var(--font-ui);
+		max-width: 16rem; min-width: 0; flex: 1; background: var(--background);
+		border: 1px solid var(--border); border-radius: .7rem; color: var(--foreground);
+	}
+	[data-testid="settings-close"] { flex: none; }
+}
+@container preferences (max-width: 19rem) {
+	[data-testid="settings-dialog"] > header h2 { position: absolute; clip-path: inset(50%); }
+}
+@container preference-page (max-width: 37rem) {
+	[data-testid="group-colors"] > .grid { grid-template-columns: minmax(0,1fr); }
+	[data-testid="settings-content"] section { padding: 1rem; }
+	[data-settings-row] { gap: .65rem; }
+}
+@container preference-page (max-width: 24rem) {
+	[data-settings-row] { flex-flow: column; align-items: flex-start; gap: .35rem; }
+	[data-settings-row] > :last-child { max-width: 100%; }
+	[data-settings-row] [type=range] { min-width: 0; }
+	[data-testid="settings-content"] section { padding: .8rem; }
+	[data-testid="group-colors"] > div:first-child { flex-wrap: wrap; gap: .4rem; }
+}
+[data-sidebar-drawer] > aside.sidebar-motion { width: 100%; }
+[data-sidebar-drawer] > aside.sidebar-motion > div:first-child { width: 100%; overflow-y: auto; }
+[data-sidebar-drawer] > [data-testid="file-path-drop-zone"] { visibility: hidden; }
+@media (prefers-reduced-motion: reduce), (max-width: 679px) {
+	.sidebar-motion { transition: none; }
+}

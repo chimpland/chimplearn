@@ -18,7 +18,7 @@
 import { useEffect, useState } from "react";
 import { ANTIGRAVITY_PROVIDER, CUSTOM_PROVIDER, MODEL_SLOTS, type AuthKeyStatus, type ModelCatalogHttpResponse, type ModelCatalogResponse } from "@/src/core";
 import { classifyKeys, type ProviderKeyInfo } from "@/components/settings/keys-section";
-import { useModelCatalog } from "@/components/model-catalog";
+import { type PickerCatalog, useModelCatalog } from "@/components/model-catalog";
 
 /** Pure: does a MODEL-PROVIDER key exist among the statuses? Reuses
  *  classifyKeys (the keys section's own classification — no drift):
@@ -56,8 +56,10 @@ export function useModelSetup(initialConfigured: boolean) {
 /** A known unavailable route needs an explicit replacement, never an
  * automatic provider/model substitution. Unknown metadata defers to the
  * server's admission gate instead of declaring a route disconnected. */
-export function selectedModelUnavailable(catalog: ModelCatalogHttpResponse | undefined, selected: string | undefined): boolean {
+export function selectedModelUnavailable(catalog: PickerCatalog | undefined, selected: string | undefined): boolean {
 	if (catalog?.antigravityDiscoveryNeeded && selected?.startsWith(`${ANTIGRAVITY_PROVIDER}:`)) return false;
+	// Real sends still pass through the server's live entitlement check.
+	if (catalog?.chatGPTDiscoveryDeferred && selected?.startsWith("chatgpt:")) return false;
 	return !!catalog && !!selected && !catalog.models.some((m) => `${m.provider}:${m.id}` === selected);
 }
 

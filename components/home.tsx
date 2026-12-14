@@ -4,12 +4,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
 import { RightPanelRegion, RightPanelRevealButton } from "./right-panel";
-import { CornerDownLeftIcon, DumbbellIcon } from "lucide-react";
+import { CornerDownLeftIcon, DumbbellIcon, Network, AudioLines } from "lucide-react";
+import { VoiceSetup } from "./voice-setup";
+import { VoiceField } from "./voice-field";
+import { VoiceSession, continueVoiceInto } from "./voice-session";
 import { GraphView } from "@/components/graph-view";
 import { MinimalHome } from "@/components/minimal-home";
 import { SetupDialog } from "@/components/setup-dialog";
 import { ComposerActions, NodePickerControl } from "@/components/composer-actions";
-import { useModelSetup, selectedModelUnavailable, openModelPicker, ZeroKeysPill } from "@/components/setup-cta";
+import { useModelSetup, selectedModelUnavailable, openModelPicker } from "@/components/setup-cta";
 import { DictationBar, joinDictation, useDictation } from "@/components/dictation";
 import { useFieldCycle } from "@/components/field-cycle";
 import { useOptionalInteractionLayers } from "./interaction-layers";
@@ -48,6 +51,7 @@ export function Home({
 	const chromeStyle = useSurfaceChromeStyle(surfaceTarget);
 	const [folderFilterSlot, setFolderFilterSlot] = useState<HTMLElement | null>(null);
 	const [topic, setTopic] = useState("");
+	const [desk, setDesk] = useState(true);
 	/* The topic MIRROR ("nothing gets lost" round, 2026-10-01 — same
 	 * mechanics as the chat composer, owner's consistency ruling): a
 	 * dictation flush lands via setState, invisible to a closure that
@@ -115,15 +119,15 @@ export function Home({
 	 * the run, let the last finals land, THEN read the REF mirror (not the
 	 * state closure) and run. Applies before the setup/key guards too, so
 	 * an intercepted draft is the complete one. */
-	const start = () => {
+	const start = (continueVoice = false) => {
 		if (!dictation.active) {
-			void begin();
+			void begin(continueVoice);
 			return;
 		}
 		// The recorder displays its error; do not start a session with a partial draft.
-		void dictation.finish().then(() => begin(), () => {});
+		void dictation.finish().then(() => begin(continueVoice), () => {});
 	};
-	const begin = async () => {
+	const begin = async (continueVoice: boolean) => {
 		const t = topicRef.current.trim();
 		if (!t || startingRef.current) return;
 		// Unconfigured: the send INTERCEPTS into the setup flow (the draft
@@ -162,6 +166,7 @@ export function Home({
 				...(mode === "practice" ? { kind: "practice" } : {}),
 				...(practiceProps.length > 0 ? { graphContext: { propositions: practiceProps } } : {}),
 			}, fetch, JSON.stringify(catalog?.slots.strong));
+			if (continueVoice) continueVoiceInto(target);
 			router.push(target);
 		} catch {
 			startingRef.current = false;
@@ -169,6 +174,33 @@ export function Home({
 			setStartError(true);
 		}
 	};
+
+	const composerControls = <StatsBar
+		dictationSlot={(!desk || dictation.active || dictation.error) ? <DictationBar dictation={dictation} /> : undefined}
+		turns={[] as TurnUsage[]}
+		leadingSlot={
+			<div className="flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="home-mode-switch">
+				{(["teach", "practice"] as const).map((m) => (
+					<button
+						key={m}
+						type="button"
+						data-testid={`home-mode-${m}`}
+						aria-pressed={mode === m}
+						onClick={() => setMode(m)}
+						className={
+							"flex items-center gap-1 rounded-sm px-2 py-0.5 text-[11px] uppercase tracking-wider transition-colors " +
+							(mode === m
+								? "bg-accent text-foreground"
+								: "text-muted-foreground hover:text-foreground")
+						}
+					>
+						{m === "practice" ? <DumbbellIcon aria-hidden="true" className="size-3" /> : null}
+						{m === "teach" ? "Teach" : "Practice"}
+					</button>
+				))}
+			</div>
+		}
+	/>;
 
 	return (
 		<div ref={frameRef} data-page-frame="" className="flex h-dvh min-w-0">
@@ -193,7 +225,7 @@ export function Home({
 			    untouched, and the chain table stays behind its button. */}
 			<div ref={bodyRef} data-page-main-body="" className="absolute inset-0 flex">
 			<div className="relative min-w-0 flex-1">
-			<main className="absolute inset-0">
+			{(!desk || chainSelectOpen) && <main className="absolute inset-0">
 				{rendering ? (
 					<GraphView
 						folderFilterSlot={folderFilterSlot}
@@ -210,14 +242,15 @@ export function Home({
 						onChainSelectClose={() => setChainSelectOpen(false)}
 					/>
 				)}
-			</main>
+			</main>}
 
 
 			{/* New session — same floating blob as the chat composer, docked
 			    OVER the graph (no gradient: the graph runs clean under it to the
 			    bottom edge). Matches chat.tsx's DOCK geometry (max-w-[46rem]
 			    px-4) so nothing shifts when a session starts (owner). */}
-			<div className="pointer-events-none absolute inset-x-0 bottom-0 pb-5">
+			<div className={desk ? "voice-home" : "voice-over-graph pointer-events-none absolute inset-x-0 bottom-0 pb-5"}>
+				<div className={desk ? "voice-home-scroll" : "contents"}>
 				<div className="pointer-events-auto mx-auto w-full max-w-[46rem] px-4">
 					{/* The pick bar (owner vision, 2026-10-04): the chain
 					    table's selection is PERSISTENT — picked
@@ -234,23 +267,21 @@ export function Home({
 								onClear={() => setPracticeProps([])}
 							/>
 						)}
-						setup={zeroKeys ? (
-							<ZeroKeysPill inline onOpen={() => setSetupOpen(true)} />
-						) : (
-							!configured && (
-								<button
-									type="button"
-									data-testid="setup-cta"
-									onClick={() => setSetupOpen(true)}
-									className="rounded-sm border border-border bg-card px-3 py-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50 hover:bg-accent cursor-pointer"
-								>
-									Set up your models
-								</button>
-							)
-						)}
+						setup={(!configured || zeroKeys) && <VoiceSetup catalog={catalog} configured={configured} zeroKeys={zeroKeys} open={() => setSetupOpen(true)} />}
 					/>
 					{startError && <p role="alert" className="mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
-					<form
+					<VoiceSession recorder={dictation}>
+					<VoiceField kind="topic" value={topic} version={mode} canSubmit={!!topic.trim() && !busy}
+						composerControls={composerControls}
+						onResume={busy ? undefined : path => router.push(path)}
+						onChange={value => { topicRef.current = value; setTopic(value); }}
+						onSubmit={start}
+						onAction={action => {
+							if (action.type !== "mode") return;
+							setMode(action.mode);
+							return action.mode === "practice" ? "Practice mode" : "Teach mode";
+						}}>
+					{draft => <form
 						data-attachment-composer=""
 						className="flex items-end gap-1.5 rounded-2xl border bg-card p-1.5 shadow-lg"
 					onSubmit={(e) => {
@@ -260,11 +291,7 @@ export function Home({
 				>
 					<PathInput
 						ref={topicInputRef}
-						value={topic}
-						onValueChange={(value) => {
-							topicRef.current = value;
-							setTopic(value);
-						}}
+						{...draft}
 						defaultDropTarget
 						onKeyDown={(e) => {
 							if (!isInteractionScopeEligible(e.currentTarget, controller)) return;
@@ -298,36 +325,10 @@ export function Home({
 					>
 						<CornerDownLeftIcon className="size-5" />
 					</button>
-					</form>
-					{/* Same as the chat view's under-composer stats bar (owner) — no
-					    session yet, so the LEFT side renders nothing (wave 7 sweep)
-					    while the RIGHT keeps the strong-slot control (fix wave: the
-					    pills write /api/settings/models). */}
-					<StatsBar
-						dictationSlot={<DictationBar dictation={dictation} />}
-						turns={[] as TurnUsage[]}
-						leadingSlot={
-							<div className="flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="home-mode-switch">
-								{(["teach", "practice"] as const).map((m) => (
-									<button
-										key={m}
-										type="button"
-										data-testid={`home-mode-${m}`}
-										onClick={() => setMode(m)}
-										className={
-											"flex items-center gap-1 rounded-sm px-2 py-0.5 text-[11px] uppercase tracking-wider transition-colors " +
-											(mode === m
-												? "bg-accent text-foreground"
-												: "text-muted-foreground hover:text-foreground")
-										}
-									>
-										{m === "practice" ? <DumbbellIcon aria-hidden="true" className="size-3" /> : null}
-										{m === "teach" ? "Teach" : "Practice"}
-									</button>
-								))}
-							</div>
-						}
-					/>
+					</form>}
+					</VoiceField>
+					</VoiceSession>
+				</div>
 				</div>
 			</div>
 
@@ -348,6 +349,12 @@ export function Home({
 				    rendering on). Empty when GraphView renders no control. */}
 				<div ref={setFolderFilterSlot} data-testid="graph-folder-filter-slot" className="pointer-events-auto empty:hidden" />
 				<RightPanelRevealButton target={surfaceTarget} floating />
+				<button type="button" className="voice-view-toggle lh-no-drag pointer-events-auto" disabled={chainSelectOpen}
+					aria-label={desk ? "Knowledge graph" : "Voice workspace"} onClick={() => setDesk(!desk)}>
+					{desk ? <Network size={15}/> : <AudioLines size={15}/>}
+					<span>{desk ? "Knowledge graph" : "Voice workspace"}</span>
+					<span aria-hidden="true">{desk ? "Graph" : "Workspace"}</span>
+				</button>
 			</header>
 			</div>
 			<RightPanelRegion regionRef={panelRef} />

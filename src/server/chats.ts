@@ -31,7 +31,7 @@ import { projectNativePoseMessages } from "./antigravity-pose.ts";
  */
 
 export const { createChat, getChat } = stores.chatStore;
-export const listChats = () => stores.chatStore.listChats(record => projectNativePoseMessages(record));
+export const listChats = (options?: { strict?: boolean }) => stores.chatStore.listChats(record => projectNativePoseMessages(record), options);
 export { titleFromPrompt };
 export type { ChatDeleteMode, ChatDeletionStats } from "../core/graph-deletion.ts";
 

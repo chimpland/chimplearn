@@ -5,7 +5,7 @@ import type { DictationRunConfig } from "./dictation-preference";
 
 export const DICTATION_KEYLESS = "Dictation needs a Deepgram key";
 export const WARM_TOKEN_TTL_MS = 3 * 60_000;
-export type WarmMinter = { mint: () => Promise<string>; refresh: () => void };
+export type WarmMinter = { mint: () => Promise<string>; refresh: () => void; invalidate: () => void };
 
 export function createWarmMinter(mint: () => Promise<string>, now: () => number = Date.now, ttlMs = WARM_TOKEN_TTL_MS): WarmMinter {
 	let warm: { p: Promise<string>; at: number } | null = null;
@@ -21,6 +21,7 @@ export function createWarmMinter(mint: () => Promise<string>, now: () => number 
 			return warm.p;
 		},
 		refresh: () => { warm = null; m.mint().catch(() => {}); },
+		invalidate: () => { warm = null; },
 	};
 	return m;
 }
@@ -50,7 +51,13 @@ export interface DictationSession {
 	cancel(): void;
 	result: Promise<string>;
 }
-interface SessionEvents { ready(): void; limit(): void }
+interface SessionEvents {
+	ready(): void;
+	limit(): void;
+	/** A live voice editor receives interim and final text instead of one
+	 * deferred transcript. A lost socket then ends the run without reconnecting. */
+	transcript?(text: string, final: boolean, endpoint: boolean): void;
+}
 
 /** A terminal streaming failure can still carry finalized speech. Unlike
  * cancel, transport failure must deliver these words before rejecting Finish. */
@@ -103,7 +110,8 @@ function deepgramSession(config: DictationRunConfig, token: Promise<string>, eve
 	function open(jwt: string) {
 		if (ended) return;
 		let ws: WebSocket;
-		try { ws = new WebSocket(deepgramListenUrl(config.language), ["bearer", jwt]); }
+		const url = deepgramListenUrl(config.language);
+		try { ws = new WebSocket(events.transcript ? url.replace("endpointing=300", "endpointing=550&interim_results=true") : url, ["bearer", jwt]); }
 		catch { settle(new Error("Could not connect to Deepgram")); return; }
 		socket = ws;
 		const live = () => !ended && socket === ws;
@@ -119,13 +127,17 @@ function deepgramSession(config: DictationRunConfig, token: Promise<string>, eve
 			try {
 				const msg = JSON.parse(event.data as string);
 				const text: unknown = msg.channel?.alternatives?.[0]?.transcript;
-				if (msg.type === "Results" && msg.is_final && typeof text === "string" && text) finals.push(text);
+				if (msg.type === "Results" && events.transcript) events.transcript(typeof text === "string" ? text : "", !!msg.is_final, !!msg.speech_final);
+				else if (msg.type === "Results" && msg.is_final && typeof text === "string" && text) finals.push(text);
 			} catch { /* ignore non-transcript events */ }
 		});
 		ws.addEventListener("close", event => {
 			if (!live()) return;
 			if (event.code === 1000) { settle(); return; }
 			socket = null;
+			warmTokens.invalidate();
+			// A new socket can't continue a live command that the old one began.
+			if (events.transcript && !stopping) { settle(new Error("Speech connection lost. Check your last line and restart dictation.")); return; }
 			if (!stopping && reconnects++ < 1) {
 				mintFreshToken().then(open).catch(() => settle(new Error("Deepgram reconnect failed")));
 			} else settle(new Error(`Deepgram connection lost (${event.code})`));

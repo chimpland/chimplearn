@@ -1,0 +1,293 @@
+/* The question and the learner's notebook keep one DOM tree across widths.
+   The parent measures the space left after the header, notes and model bar. */
+[data-answer-panes] {
+	--page-gutter: clamp(.9rem, 1.7vw, 1.65rem);
+	--page-edge: color-mix(in srgb, var(--foreground) 13%, transparent);
+	--page-wash: color-mix(in srgb, var(--lh-accent) 8%, var(--card));
+	--page-stock: color-mix(in srgb, var(--card) 65%, var(--background));
+	--page-ink: var(--lh-accent);
+}
+[data-prompt-title], [data-prompt-title] > span, [data-prompt-title] nav {
+	display: flex; align-items: center; gap: .5rem;
+}
+[data-prompt-title] {
+	flex-wrap: wrap; justify-content: space-between; gap: .25rem .7rem;
+	margin-bottom: .8rem; font: 500 .8rem/1.5 var(--font-ui);
+	letter-spacing: .005em; text-transform: none; color: var(--page-ink);
+}
+[data-prompt-title] svg { flex: none; stroke-width: 1.6; }
+[data-prompt-title]:has(nav) {
+	position: sticky; inset-block-start: 0; z-index: 2; background-color: var(--card);
+	padding-block: .5rem; border-bottom: 1px solid var(--page-edge);
+}
+[data-answer-panes] > :is([data-question-and-options][data-dock-scroll-area], [data-answer-prompt]):has([data-prompt-title] nav) {
+	padding-top: 0; scroll-padding-top: 3.8rem;
+}
+[data-prompt-title] nav { gap: .12rem; flex-wrap: wrap; }
+[data-prompt-title] button {
+	min-width: 1.8rem; min-height: 1.8rem; padding: 0 .35rem;
+	border-radius: .52rem; font: 500 .8rem/1 var(--font-ui); cursor: pointer;
+}
+[data-prompt-title] button:hover { background-color: var(--page-wash); }
+[data-prompt-title] button:active { background: var(--page-ink); color: var(--card); }
+[data-answer-panes] :is([data-kbdrow], [data-prompt-title] button, [data-testid="confidence-slider"], [data-answer-footer] button):focus-visible {
+	outline: 2px solid var(--page-ink); outline-offset: -2px;
+}
+[data-prompt-text] { font-weight: 400; overflow-wrap: anywhere; }
+[data-prompt-text] .lh-prose > p + p { margin-top: .94em; }
+[data-prompt-text] .lh-prose > p > strong:first-child { color: var(--page-ink); font-weight: 600; }
+[data-answer-panes] [data-kbdrow] > :last-child { min-width: 0; overflow-wrap: anywhere; }
+[data-answer-panes] [data-kbdrow] .lh-prose { line-height: 1.42; }
+[data-answer-panes] [data-kbdrow][aria-pressed="true"] { background: var(--page-wash); border-color: var(--page-ink); }
+[data-question-confidence] { font-variant-numeric: tabular-nums; container: rating / inline-size; }
+@container rating (max-width: 18rem) {
+	[data-question-confidence] > div { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .4rem; }
+	[data-question-confidence] > div > :first-child { overflow-wrap: anywhere; }
+	[data-question-confidence] [data-testid="confidence-track"] { grid-row: 2; grid-column: 1 / -1; }
+}
+[data-question-confidence] > div > :first-child { text-transform: none; letter-spacing: 0; font-size: .8rem; }
+[data-testid="confidence-slider"] { border-radius: .6rem; }
+[data-question-confidence] [data-testid="confidence-value"] { font-weight: 550; color: var(--foreground); }
+[data-question-confidence]:has(:disabled) [data-testid="confidence-value"] { color: var(--muted-foreground); }
+[data-answer-panes] :is([data-testid="answer-field"], [data-testid="thinking-field"], [data-testid="practice-thinking-field"]) {
+	position: relative; min-width: 0; background-color: var(--page-stock);
+}
+[data-answer-panes] .voice-field { --voice-ink: var(--page-ink); }
+[data-answer-panes] .voice-field .voice-start-answer {
+	position: absolute; right: .55rem; top: .45rem; min-height: 2rem;
+	padding: .28rem .78rem; font: 500 .8rem/1.4 var(--font-ui);
+	color: var(--page-ink); background: var(--page-wash); border-radius: 2rem;
+}
+[data-answer-panes] .voice-field .voice-start-answer:hover { background: var(--voice-line); }
+[data-answer-panes] [data-answer-editor] .uppercase:has(+ .voice-field) {
+	color: var(--page-ink); font: 500 .86rem/1.3 var(--font-ui); text-transform: none;
+	padding: .8rem 6.8rem .75rem .85rem; letter-spacing: .01em; overflow-wrap: anywhere;
+}
+[data-answer-panes] [data-answer-editor] .uppercase:has(+ .voice-field .voice-pad) { display: none; }
+[data-answer-footer] { flex: none; padding: .45rem .6rem; border-top: 1px solid var(--page-edge); }
+[data-answer-footer]:has([data-choice-summary]:not(:empty)) { flex-wrap: wrap; row-gap: .3rem; }
+[data-answer-footer]:has([data-choice-summary]:not(:empty)) > :first-child { min-width: min(100%, 7rem); flex: 1 1 auto; overflow-wrap: anywhere; }
+[data-answer-footer] button { margin-inline-start: auto; }
+[data-answer-footer] > :first-child { font: 400 .73rem/1.38 var(--font-ui); }
+[data-answer-footer] button { flex: none; }
+[data-choice-summary]:not(:empty) { display: block; color: var(--page-ink); font: 500 .82rem/1.4 var(--font-ui); }
+[data-choice-summary]:not(:empty) + span { display: none; }
+[data-answer-panes] .voice-transport {
+	display: flex; flex: none; flex-wrap: wrap; align-items: center;
+	border-top: 1px solid var(--page-edge); padding: .4rem .75rem; gap: .45rem .9rem;
+}
+[data-answer-panes] .voice-transport .voice-footer, [data-answer-panes] .voice-transport .voice-auto {
+	padding: 0; border: 0; font-size: .74rem;
+}
+[data-answer-panes] .voice-transport .voice-footer { flex: 1 1 auto; }
+[data-answer-panes] .voice-transport .voice-auto { color: var(--foreground); cursor: pointer; gap: .35rem; }
+[data-answer-panes] .voice-pad .voice-tools { min-width: 0; padding: .38rem .55rem; }
+[data-answer-panes] .voice-heading { font-weight: 500; font-family: var(--font-ui); }
+[data-answer-panes] .voice-pad .voice-tools button:focus-visible { outline-offset: -2px; }
+[data-answer-panes] .voice-native [data-file-path-input] {
+	font-weight: 400; line-height: 1.6; padding: .65rem .9rem; overflow-wrap: anywhere;
+	background-color: color-mix(in srgb, var(--background) 22%, var(--card));
+	background-image: repeating-linear-gradient(transparent 0 calc(1.6em - 1px), var(--page-edge) calc(1.6em - 1px) 1.6em);
+	background-position: 0 .7rem; background-attachment: local;
+}
+[data-answer-panes] .voice-native [data-file-path-input]:focus { background-color: var(--card); }
+/* An example in the spare ruled space. The entire sheet remains a typing
+   target. The annotation never increases the measured height of the dock. */
+[data-answer-panes] :is(.voice-native, .voice-paper):has(> .notebook-example) { position: relative; }
+.notebook-example {
+	position: absolute; inset: 0; pointer-events: none; user-select: none;
+	container: notebook-example / size; font-size: var(--lh-prose-size, 1rem);
+}
+.notebook-example-line {
+	display: none; align-items: baseline; gap: .62em; padding-inline-start: .9rem; white-space: nowrap;
+	font: 400 1em/1.6 var(--font-ui); color: var(--muted-foreground);
+}
+.notebook-example-line > :not(.notebook-math) { font-size: .83em; }
+.notebook-next { padding-inline-start: .75em; border-inline-start: 1px solid var(--page-edge); }
+.notebook-math { color: var(--foreground); font: 1.06em/1.3 KaTeX_Main, serif; }
+.notebook-math var { font-family: KaTeX_Math, serif; }
+.notebook-math strong { position: relative; color: var(--page-ink); font-weight: 400; }
+.notebook-math strong::after {
+	content: ""; position: absolute; inset: auto -.14em -.12em;
+	height: .23em; border-top: 1.5px solid; border-radius: 50%; transform: rotate(-4deg);
+}
+@container notebook-example (min-width: 22em) and (min-height: calc(5em + .65rem)) {
+	.voice-native .notebook-example-line { display: flex; padding-top: calc(.65rem + 3.2em); }
+}
+@container notebook-example (min-width: 26em) and (min-height: calc(3.4em + .65rem)) {
+	.voice-native .notebook-example-line { display: flex; padding-top: calc(.65rem + 1.6em); }
+}
+@container notebook-example (min-width: 25em) and (min-height: max(8em, 8.3rem)) {
+	.voice-paper .notebook-example-line {
+		display: flex; padding-inline-start: calc(var(--gutter) + .9rem);
+		padding-top: calc(max(2 * var(--row), 3.3em) + .42rem);
+	}
+}
+@container notebook-example (min-width: 38em) and (min-height: max(4.5em, 5rem)) {
+	.voice-paper .notebook-example-line {
+		display: flex; padding-inline-start: calc(var(--gutter) + .9rem);
+		padding-top: calc(max(var(--row), 1.6em) + .42rem);
+	}
+}
+[data-answer-panes] .voice-native-actions { padding: .3rem .6rem; }
+[data-answer-panes] .voice-source { background: var(--card); line-height: 1.6; font-size: var(--lh-prose-size); }
+[data-answer-panes] .voice-help { overscroll-behavior: contain; }
+[data-answer-panes] .voice-help dd { min-width: 0; overflow-wrap: anywhere; }
+
+/* One column for the whole question and its choices. The rail stays below
+   a scrollable list. Long choices use all the available line length. */
+[data-answer-workspace] [data-answer-panes]:not([hidden]) {
+	display: grid; grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+	grid-template-rows: minmax(0, auto); max-height: var(--dock-max-h, 72dvh);
+}
+[data-answer-workspace] [data-question-and-options] { display: contents; }
+[data-answer-workspace] :is([data-answer-prompt], [data-answer-options], [data-answer-editor]) {
+	min-width: 0; min-height: 0; scrollbar-width: thin;
+}
+[data-answer-workspace] [data-answer-prompt] {
+	display: block; grid-column: 1; grid-row: 1; overflow: auto;
+	padding: 1rem var(--page-gutter) .6rem; max-height: var(--dock-max-h, 72dvh);
+	scroll-padding-block: .6rem; overflow-wrap: anywhere;
+}
+[data-answer-workspace] [data-answer-prompt]:has([data-prompt-title] nav) { padding-top: 0; scroll-padding-top: 3.8rem; }
+[data-answer-workspace] [data-prompt-title]:has(nav) { padding-block: .72rem; }
+[data-answer-workspace] [data-answer-options] { display: none; }
+[data-answer-workspace] [data-answer-panes]:has([data-question-options]) {
+	grid-template-rows: minmax(0, 1fr) auto;
+	& [data-answer-options] {
+		grid-column: 1; grid-row: 2; display: flex; flex-direction: column;
+		max-height: clamp(9rem, calc(var(--dock-max-h, 72dvh) - 3rem - 5 * var(--lh-prose-size, 1rem)), calc(var(--dock-max-h, 72dvh) * .61));
+		border-top: 1px solid var(--page-edge);
+		padding: .3rem calc(var(--page-gutter) - .15rem) .8rem;
+	}
+	& [data-answer-options]:has([data-long-options]) {
+		/* Long alternatives get a scrolling list. Leave the stem a fourth
+		   line at larger reading sizes, including its closing question. */
+		max-height: clamp(10.5rem, calc(var(--dock-max-h, 72dvh) - 3.2rem - 6.6 * var(--lh-prose-size, 1rem)), calc(var(--dock-max-h, 72dvh) * .61));
+	}
+	& [data-question-options] {
+		overflow: auto; scrollbar-width: thin; padding: .15rem; min-height: 0;
+		scroll-padding: .15rem; overscroll-behavior: contain;
+	}
+	& [data-question-options] > [role] {
+		display: grid; grid-template-columns: minmax(0,1fr); gap: .42rem; padding-bottom: .1rem;
+	}
+	& [data-question-options]:not([data-long-options]) > [role] {
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+	}
+	& [data-question-options] [data-kbdrow] {
+		min-width: 0; padding: .55rem .62rem; gap: .65rem; align-items: baseline; cursor: pointer;
+	}
+	& [data-kbdrow] > :first-child { flex: none; align-self: start; }
+	& [data-kbdrow][aria-pressed], & [data-question-options] [role] > :not(button) { grid-column: 1 / -1; }
+	& [data-kbdrow][aria-pressed] { background: transparent; border-color: transparent; padding-block: .25rem; align-items: center; }
+	& [data-kbdrow][aria-pressed]:hover { background: var(--page-wash); }
+	& [data-question-confidence] { flex: none; margin: .35rem .15rem 0; padding: .7rem 0 .2rem; border-top: 1px solid var(--page-edge); }
+}
+
+/* The writing surface grows to meet the facing page. A taller answer only
+   scrolls the paper. Keep submit, mic and tools in the measured space. */
+[data-answer-workspace] [data-answer-editor] {
+	display: flex; flex-direction: column; grid-column: 2; grid-row: 1 / -1;
+	padding: 0; border: none; align-self: stretch; max-height: var(--dock-max-h, 72dvh);
+}
+[data-answer-workspace] [data-answer-panes] :is([data-testid="answer-field"],[data-testid="thinking-field"],[data-testid="practice-thinking-field"]) {
+	display: flex; flex-direction: column; margin: 0; border: none;
+	border-left: 1px solid var(--page-edge); border-radius: 0; min-height: 0; flex: 1 1 auto;
+}
+[data-answer-workspace] [data-answer-editor] .voice-field {
+	display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0;
+	overflow: auto; scrollbar-width: thin;
+}
+[data-answer-workspace] [data-answer-editor] .voice-native:not([hidden]) {
+	display: flex; flex-direction: column; flex: 1 1 auto;
+	min-height: 0; overflow: auto; scrollbar-width: thin;
+}
+[data-answer-workspace] .voice-native :is(.voice-native-actions, .voice-preview) { flex: none; }
+[data-answer-workspace] [data-answer-editor] .voice-native [data-file-path-input] {
+	flex: 1 1 8rem; min-height: 4rem; max-height: none; overflow: auto; scrollbar-width: thin;
+}
+[data-answer-workspace] [data-answer-editor] .voice-pad {
+	display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0;
+}
+[data-answer-workspace] [data-answer-editor] .voice-pad > :not(.voice-paper,.voice-source) { flex-shrink: 0; }
+[data-answer-workspace] [data-answer-editor] .voice-source { flex: 1 1 12rem; min-height: 5rem; max-height: none; resize: none; }
+[data-answer-workspace] [data-answer-editor] .voice-paper {
+	flex: 1 1 auto; height: clamp(9rem, 29dvh, 21rem); grid-template-rows: minmax(0, 1fr);
+	min-height: 5rem;
+}
+[data-answer-workspace] [data-answer-editor] .voice-paper:has(.voice-step:nth-child(4) .voice-origin, .voice-step:nth-child(6)) {
+	height: clamp(12rem, 42dvh, 32rem);
+}
+[data-answer-workspace] [data-answer-editor] :is(.voice-work,.voice-values,.voice-value-list) {
+	min-height: 0; max-height: none;
+}
+[data-answer-workspace] [data-answer-editor] .voice-tools { padding-inline: .75rem; }
+[data-answer-workspace] [data-answer-editor] .voice-help { max-height: 15dvh; }
+[data-answer-workspace] [data-answer-editor] .voice-notice { max-height: 6rem; overflow-y: auto; }
+[data-answer-workspace] [data-answer-editor] .voice-preview { max-height: 15dvh; }
+
+/* If the entire dock has to scroll, the notebook must not be a full
+   question's length away. Preserve a useful inner reading window. */
+[data-dock-overflow]:not([data-answer-workspace] *) [data-answer-panes] > :is([data-question-and-options][data-dock-scroll-area], [data-answer-prompt]) {
+	max-height: min(clamp(10rem, 34dvh, 24rem), calc(var(--dock-viewport-h, 100dvh) - 6px));
+}
+[data-dock-overflow] [data-answer-workspace] [data-answer-prompt],
+[data-answer-workspace] [data-dock-overflow] [data-answer-prompt] {
+	max-height: min(var(--dock-max-h, 72dvh), calc(var(--dock-viewport-h, 100dvh) - 6px));
+}
+
+@container (max-width: 38rem) {
+	[data-answer-panes] .voice-footer > span { display: none; }
+	[data-answer-panes] .voice-transport { justify-content: space-between; }
+}
+@container (max-width: 31rem) {
+	[data-answer-panes] .voice-tools .study-shortcut { padding: 0; margin-right: .15rem; }
+	[data-answer-panes] .voice-tools .study-shortcut-label { display: none; }
+	[data-answer-panes] .voice-tools .study-shortcut svg { width: 1.05rem; height: 1.05rem; }
+	[data-answer-panes] .voice-tools button:not(.voice-clear) { height: 1.8rem; width: 1.8rem; }
+	[data-answer-panes] .voice-tools .voice-heading { font-size: .78rem; gap: .25rem; }
+}
+@container (max-width: 24rem) {
+	[data-answer-panes] .voice-heading svg { display: none; }
+	[data-answer-panes] .voice-tools .voice-heading { flex-basis: 5rem; line-height: 1.1; }
+	[data-answer-panes] .voice-tools { gap: 0; }
+	[data-answer-panes] .voice-tools .voice-clear { padding-inline: .2rem; }
+	.voice-pad .voice-help dl { display: block; }
+	.voice-pad .voice-help dd { margin-bottom: .55rem; overflow-wrap: anywhere; }
+}
+@media (max-height: 720px) {
+	[data-answer-panes] .voice-field .voice-pad:has(.voice-paper) { --page-height: clamp(5.25rem, calc(40dvh - 10.25rem), 20dvh); }
+	[data-answer-panes] [data-prompt-title] { padding-block: .32rem; margin-bottom: .4rem; }
+	[data-answer-panes] [data-answer-footer] { padding: .3rem .55rem; }
+	[data-answer-workspace] [data-answer-prompt] { padding-block: .55rem 0; }
+	[data-answer-workspace] [data-prompt-title]:has(nav) { padding-block: .32rem; }
+	[data-answer-workspace] [data-answer-panes]:has([data-question-options]) [data-answer-options] { padding-block: .12rem .5rem; }
+}
+@media (max-width: 480px) {
+	[data-prompt-title]:has(nav) > span > span {
+		position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden;
+	}
+	[data-prompt-title]:has(nav) { gap: .24rem; }
+}
+html:is([data-lh-theme="chimpland"], [data-lh-theme="chimpland-paper"]) {
+	[data-answer-panes] [data-answer-editor] .uppercase:has(+ .voice-field) {
+		font: 400 1.65rem/1 var(--cl-hand); letter-spacing: 0;
+		padding-block: .67rem .5rem;
+	}
+	[data-answer-panes] :is([data-testid="thinking-field"], [data-testid="practice-thinking-field"]) .uppercase:has(+ .voice-field) {
+		text-transform: lowercase;
+		&::first-letter { text-transform: uppercase; }
+	}
+	[data-answer-footer] button { border-radius: 2rem; }
+	[data-answer-panes] [data-prompt-title] > span { font: 500 .84rem/1.25 var(--font-ui); }
+	[data-answer-panes] [data-prompt-title] { text-transform: none; letter-spacing: 0; }
+	[data-answer-workspace] [data-answer-panes] :is([data-testid="answer-field"], [data-testid="thinking-field"], [data-testid="practice-thinking-field"]) {
+		border: none; border-left: 1px solid var(--page-edge); border-radius: 0;
+		background-color: var(--page-stock);
+	}
+	[data-answer-workspace] [data-answer-editor] { box-shadow: inset 6px 0 12px -10px var(--page-edge); }
+	[data-answer-panes] [data-question-options] [data-kbdrow][aria-checked="true"] {
+		border-color: var(--page-ink); box-shadow: inset 0 0 0 .5px var(--page-ink);
+	}
+}

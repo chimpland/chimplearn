@@ -27,7 +27,7 @@ export function popupAnchorRect({ getAnchorRect, anchorRef, anchorTestid }: Anch
 /** Menus keep their original edge alignment and 96px minimum cap. Freeform
  * popovers clamp to the real room on both axes, including narrow windows. */
 export function computePopupPlacement(rect: AnchorRect, viewport: { width: number; height: number }, contentHeight: number,
-	preferredSide: PopupSide, align: PopupAlign, freeform?: { width: number; gap?: number }): PopupPlacement {
+	preferredSide: PopupSide, align: PopupAlign, freeform?: { width: number; gap?: number }, menuWidth = 0): PopupPlacement {
 	const gap = freeform?.gap ?? 4;
 	const edgeY = freeform ? Math.min(EDGE, viewport.height / 2) : EDGE;
 	const clampY = (y: number) => freeform ? Math.max(edgeY, Math.min(viewport.height - edgeY, y)) : y;
@@ -41,6 +41,9 @@ export function computePopupPlacement(rect: AnchorRect, viewport: { width: numbe
 		? preferredSide === "down" ? "up" : "down" : preferredSide;
 	const maxHeight = Math.max(freeform ? 0 : 96, Math.min(CAP_VH * viewport.height, side === "down" ? availDown : availUp));
 	let horizontal: Record<string, number> = align === "right" ? { right: viewport.width - rect.right } : { left: rect.left };
+	// A menu can be wider than its anchor. Slide just enough to keep the
+	// opposite edge visible, including at large text sizes.
+	if (menuWidth > 0) horizontal = { [align]: Math.max(EDGE, Math.min(horizontal[align]!, viewport.width - menuWidth - EDGE)) };
 	if (freeform) {
 		const edge = Math.min(EDGE, viewport.width / 2);
 		const maxWidth = viewport.width - 2 * edge;
@@ -90,7 +93,7 @@ export function useAnchoredPlacement({ root, content, anchorRef, anchorTestid, g
 				previous.rect.top === rect.top && previous.rect.bottom === rect.bottom && previous.rect.left === rect.left && previous.rect.right === rect.right) return;
 			previous = { rect, width, height };
 			const p = computePopupPlacement(rect, { width, height }, element.scrollHeight,
-				preferredSide, align, content && { width: element.getBoundingClientRect().width, gap });
+				preferredSide, align, content && { width: element.getBoundingClientRect().width, gap }, content ? 0 : element.offsetWidth);
 			const old = committedPlacement.current;
 			if (old && old.side === p.side && old.maxHeight === p.maxHeight &&
 				Object.keys(p.style).every(key => p.style[key] === old.style[key])) return;

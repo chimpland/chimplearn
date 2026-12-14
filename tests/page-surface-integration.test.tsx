@@ -93,6 +93,12 @@ async function withPage(page: Page, run: (f: {
 for (const page of pages) it(`${page.name}: covers page content but not native chrome, preserving page geometry and shared paint stratum`, async () => withPage(page, async f => {
 	const boundary = findCurrentSurfaceBoundary(f.document); assert.ok(boundary?.stack);
 	const body = boundary.body;
+	if (page.name.startsWith("Home")) {
+		// Voice opens first. Exercise the original graph/chains coverage on its
+		// real entry path and check the launcher belongs to that same region.
+		assert.ok(body.querySelector(".voice-launch"));
+		await act(async () => f.document.querySelector<HTMLButtonElement>(".voice-view-toggle")!.click());
+	}
 	const content = f.document.querySelector<HTMLElement>(page.content); assert.ok(content);
 	assert.ok(body.contains(content));
 	const header = f.document.querySelector<HTMLElement>("header"); assert.ok(header);

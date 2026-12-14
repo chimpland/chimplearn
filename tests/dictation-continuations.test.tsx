@@ -88,7 +88,8 @@ async function fixture(pathname: string, component: React.ReactNode, messages = 
 			rejectClip = undefined;
 		},
 		async dictate() {
-			await f.click(f.document.querySelector<HTMLElement>('[data-testid="dictation-toggle"]')!);
+			// Chimplearn's voice home hides the idle Dictate bar; its voice field starts speech.
+			await f.click(f.document.querySelector<HTMLElement>('[data-testid="dictation-toggle"], .voice-launch, .voice-start-answer')!);
 			assert.ok(f.document.querySelector('[data-testid="dictation-bar"]'), "recording started");
 		},
 	};
@@ -107,7 +108,9 @@ test("Home aborts pending session creation and retains the typed draft on failed
 	const f = await fixture("/", <Home initialConfigured={false} rendering={false} />);
 	try {
 		await type("typed topic"); await f.dictate();
-		await act(async () => { field().dispatchEvent(Object.assign(new window.Event("keydown", { bubbles: true, cancelable: true }), { key: "Enter" })); });
+		// Chimplearn hides the typed field while the voice notebook records,
+		// so send the topic form instead of pressing Enter in a hidden field.
+		await act(async () => { field().closest("form")!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })); });
 		await f.settle(); expectFailure();
 		assert.equal(field().textContent, "typed topic"); assert.equal(f.posts(), 0);
 		assert.equal(document.querySelector('[role="dialog"]'), null, "no intercepted setup navigation either");
@@ -151,7 +154,9 @@ test("native check reveal via click, reading input or bare Enter aborts on faile
 		const reveal = () => document.querySelector<HTMLElement>('[data-testid="teach-check-reveal"]')!;
 		const enter = (target: HTMLElement) => act(async () => { target.dispatchEvent(Object.assign(new window.Event("keydown", { bubbles: true, cancelable: true }), { key: "Enter" })); });
 		assert.ok(reveal()); await type("existing reading", selector);
-		for (const action of [() => f.click(reveal()), () => enter(field(selector)), () => enter(document.body)]) {
+		// Chimplearn hides the reading field while the voice notebook records,
+		// so Enter inside that field is not a reachable reveal path here.
+		for (const action of [() => f.click(reveal()), () => enter(document.body)]) {
 			await f.dictate(); await action(); await f.settle(); expectFailure();
 			assert.ok(reveal(), "check remains unrevealed"); assert.equal(field(selector).textContent, "existing reading");
 		}

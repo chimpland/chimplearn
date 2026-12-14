@@ -64,7 +64,7 @@ export interface ChatStore {
 	/** Local provider resume cache; absent clears it without changing activity. */
 	saveAntigravityResume(id: string, reference?: AntigravityResumeReference): void;
 	/** All sessions, newest activity first (the sidebar's list view). */
-	listChats(projectMessages?: (record: StoredChatRecord) => readonly LhMessage[]): ChatSummary[];
+	listChats(projectMessages?: (record: StoredChatRecord) => readonly LhMessage[], options?: { strict?: boolean }): ChatSummary[];
 	/** Persist the full native message list (the record IS the agent
 	 * state — Wave B, owner-approved 2026-09-26). */
 	saveMessages(id: string, messages: LhMessage[]): void;

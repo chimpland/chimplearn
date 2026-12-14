@@ -1,0 +1,1039 @@
+/* Interactive Physics Lab — scoped strictly under .plab.
+   Designed for a 350-440px scrollable side panel, scaling smoothly when wider.
+   Inherits host light/dark palette via --foreground, --background, --card,
+   --border, --muted-foreground, and --study-accent. */
+
+.plab {
+	--plab-accent: var(--study-accent, light-dark(#116452, #88ddc0));
+	--plab-accent-soft: color-mix(in srgb, var(--plab-accent) 13%, var(--card));
+	--plab-accent-line: color-mix(in srgb, var(--plab-accent) 38%, var(--border));
+	--plab-surface-well: color-mix(in srgb, var(--background) 78%, var(--card));
+	--plab-vx: light-dark(#1d6fa5, #6ec4f8);
+	--plab-vy: light-dark(#b45309, #fbbf24);
+	--plab-accel: light-dark(#be123c, #fb7185);
+	--plab-ok: light-dark(#15803d, #4ade80);
+	--plab-warn: light-dark(#b45309, #fbbf24);
+
+	container-name: plab;
+	container-type: inline-size;
+	display: flex;
+	flex-direction: column;
+	gap: 0.65rem;
+	min-width: 0;
+	color: var(--foreground);
+	font-family: var(--font-prose, system-ui, -apple-system, sans-serif);
+	font-size: 0.875rem;
+	line-height: 1.4;
+}
+
+.plab *,
+.plab *::before,
+.plab *::after {
+	box-sizing: border-box;
+}
+
+.plab :where(button) {
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.35rem;
+	font: inherit;
+	color: inherit;
+	background: transparent;
+	border: 1px solid transparent;
+	transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.plab button:disabled {
+	cursor: default;
+	opacity: 0.45;
+}
+
+.plab button:focus-visible,
+.plab input:focus-visible {
+	outline: 2px solid var(--plab-accent);
+	outline-offset: 2px;
+}
+
+/* Experiment Switcher Tabs */
+.plab-tabs-row {
+	display: flex;
+	align-items: center;
+	gap: 0.45rem;
+}
+
+.plab-tabs {
+	flex: 1;
+	min-width: 0;
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 0.2rem;
+	padding: 0.2rem;
+	border-radius: 0.65rem;
+	background: var(--plab-surface-well);
+	border: 1px solid var(--border);
+}
+
+.plab-tab {
+	flex-direction: column;
+	padding: .35rem .1rem;
+	gap: .18rem;
+	border-radius: 0.48rem;
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 0.78rem;
+	font-weight: 500;
+	color: var(--muted-foreground);
+	line-height: 1.3;
+}
+
+.plab-apparatus { width: min(2.75rem, 100%); height: 1.65rem; }
+.plab-trial-note {
+	font-size:.9rem; line-height:1.4; padding:.08rem .7rem;
+	border-inline-start:3px solid var(--plab-accent-line); text-wrap:pretty;
+}
+.plab .plab-option:disabled { opacity:1; }
+.plab .plab-challenge-meta, .plab .plab-challenge-head { flex-wrap:wrap; }
+.plab .plab-challenge-prompt, .plab .plab-option, .plab .plab-reveal-explain { font-size:.93rem; line-height:1.42; }
+.plab .plab-reveal-evidence { font-size:.88rem; }
+.plab:not([data-lab="forces"]) .plab-stage-card {
+	background-image: radial-gradient(color-mix(in srgb,var(--foreground) 13%,transparent) .75px, transparent 1px);
+	background-size: 12px 12px;
+}
+.plab .plab-stage-card:has(+ .plab-trial-note) .plab-stage-bg {
+	fill:color-mix(in srgb,var(--plab-surface-well) 54%,transparent);
+}
+.plab .plab-card:has(> .plab-telemetry-grid) { background:none; padding:0; border:none; }
+.plab .plab-telemetry-grid { background:var(--card); border:1px solid var(--border); gap:0; border-radius:.8rem; overflow:hidden; }
+.plab .plab-metric { border:none; background:none; padding:.45rem .62rem; border-radius:0; }
+.plab .plab-metric:nth-child(even) { border-inline-start:1px dashed var(--border); }
+.plab .plab-metric:nth-child(n+3) { border-top:1px dashed var(--border); }
+.plab .plab-metric-label { white-space:normal; font-size:.73rem; }
+.plab .plab-metric-val { font-size:.88rem; }
+.plab .plab-metric-val small { font-size:.74rem; }
+
+.plab-tab:hover {
+	color: var(--foreground);
+}
+
+.plab-tab[data-active] {
+	background: var(--card);
+	color: var(--plab-accent);
+	border-color: var(--plab-accent-line);
+	font-weight: 600;
+}
+
+/* Voice Feedback Strip */
+.plab-feedback {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.45rem;
+	padding: 0.42rem 0.65rem;
+	border-radius: 0.55rem;
+	border: 1px solid var(--border);
+	background: var(--plab-surface-well);
+	color: var(--muted-foreground);
+	font-size: 0.78rem;
+	line-height: 1.35;
+}
+
+.plab-feedback[data-tone="ok"] {
+	border-color: var(--plab-accent-line);
+	background: var(--plab-accent-soft);
+	color: var(--foreground);
+}
+
+.plab-feedback[data-tone="warn"] {
+	border-color: color-mix(in srgb, var(--plab-warn) 42%, var(--border));
+	color: var(--foreground);
+}
+
+.plab-feedback-dot {
+	width: 0.42rem;
+	height: 0.42rem;
+	margin-top: 0.32rem;
+	border-radius: 999px;
+	flex-shrink: 0;
+	background: var(--muted-foreground);
+}
+
+.plab-feedback[data-tone="ok"] .plab-feedback-dot {
+	background: var(--plab-accent);
+}
+
+.plab-feedback[data-tone="warn"] .plab-feedback-dot {
+	background: var(--plab-warn);
+}
+
+/* Collapsible Voice Phrases Reference */
+.plab-help {
+	padding: 0.65rem 0.75rem;
+	border-radius: 0.65rem;
+	border: 1px solid var(--plab-accent-line);
+	background: var(--card);
+	font-size: 0.78rem;
+}
+
+.plab-help-title {
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 0.68rem;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--plab-accent);
+	margin-bottom: 0.45rem;
+}
+
+.plab-help-list {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: 0.28rem 0.65rem;
+	margin: 0;
+}
+
+.plab-help-list dt {
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 0.68rem;
+	color: var(--muted-foreground);
+	padding-top: 0.08rem;
+}
+
+.plab-help-list dd {
+	margin: 0;
+	color: var(--foreground);
+}
+
+/* Cards & Stage Container */
+.plab-stage-card,
+.plab-card {
+	display: flex;
+	flex-direction: column;
+	gap: 0.55rem;
+	padding: 0.65rem;
+	border-radius: 0.75rem;
+	background: var(--card);
+	border: 1px solid var(--border);
+}
+
+.plab-stage-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.45rem;
+}
+
+.plab-time-pill {
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 0.74rem;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	padding: 0.18rem 0.5rem;
+	border-radius: 999px;
+	background: var(--plab-accent-soft);
+	color: var(--plab-accent);
+	border: 1px solid var(--plab-accent-line);
+}
+
+.plab-stage-toggles {
+	display: flex;
+	align-items: center;
+	gap: 0.3rem;
+}
+
+.plab-svg-wrap {
+	width: 100%;
+	overflow: hidden;
+	border-radius: 0.5rem;
+}
+
+.plab-svg {
+	display: block;
+	width: 100%;
+	height: auto;
+	user-select: none;
+}
+
+.plab-forces {
+	font: 600 15px var(--font-prose, system-ui, sans-serif);
+	font-variant-numeric: tabular-nums;
+}
+
+.plab-force-plan,
+.plab-force-facts,
+.plab-force-summary {
+	margin: 0;
+	font-size: 0.9rem;
+	font-variant-numeric: tabular-nums;
+}
+
+.plab-force-plan {
+	text-align: center;
+	text-wrap: balance;
+}
+
+.plab-force-plan strong,
+.plab-param-val {
+	white-space: nowrap;
+}
+
+.plab-force-summary {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 0.1rem 0.5rem;
+	padding: 0.42rem 0.55rem;
+	margin-top: 0.4rem;
+	background: var(--plab-accent-soft);
+	color: var(--plab-accent);
+	border-radius: 0.5rem;
+}
+
+.plab-force-facts {
+	padding-left: 0.65rem;
+	border-left: 3px solid var(--plab-accent-line);
+}
+
+.plab[data-lab="forces"] :is(.plab-btn, .plab-option, .plab-chip, .plab-range, .plab-icon-btn) {
+	min-height: 2.375rem;
+}
+
+.plab[data-lab="forces"] .plab-icon-btn {
+	width: 2.375rem;
+}
+
+.plab[data-lab="forces"] :is(.plab-option, .plab-reveal-explain, .plab-challenge-prompt) {
+	font-size: 0.95rem;
+}
+
+.plab[data-lab="forces"] .plab-reveal-evidence {
+	color: var(--foreground);
+	font: 600 0.9rem/1.4 var(--font-prose, system-ui, sans-serif);
+}
+
+.plab[data-lab="forces"] .plab-option:disabled {
+	opacity: 1;
+}
+
+/* Hand-crafted SVG Tokens */
+.plab-stage-bg {
+	fill: var(--plab-surface-well);
+	stroke: var(--border);
+	stroke-width: 1;
+}
+
+.plab-gridline {
+	stroke: color-mix(in srgb, var(--border) 55%, transparent);
+	stroke-width: 0.75;
+}
+
+.plab-axis-zero {
+	stroke: color-mix(in srgb, var(--muted-foreground) 65%, transparent);
+	stroke-width: 1.1;
+}
+
+.plab-tick {
+	fill: var(--muted-foreground);
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 8.5px;
+	font-variant-numeric: tabular-nums;
+}
+
+.plab-axis-name,
+.plab-subpanel-title {
+	fill: var(--muted-foreground);
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 8.5px;
+	font-weight: 600;
+	letter-spacing: 0.05em;
+}
+
+.plab-anno-muted {
+	fill: var(--muted-foreground);
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 8.5px;
+}
+
+.plab-path-guide {
+	fill: none;
+	stroke: color-mix(in srgb, var(--muted-foreground) 45%, transparent);
+	stroke-width: 1.25;
+	stroke-dasharray: 3.5 3.5;
+}
+
+.plab-path-active {
+	fill: none;
+	stroke: var(--plab-accent);
+	stroke-width: 2;
+	stroke-linecap: round;
+}
+
+.plab-strobe-done {
+	fill: var(--plab-accent);
+	opacity: 0.75;
+}
+
+.plab-strobe-future {
+	fill: var(--muted-foreground);
+	opacity: 0.35;
+}
+
+.plab-origin-dot {
+	fill: var(--background);
+	stroke: var(--muted-foreground);
+	stroke-width: 1.4;
+}
+
+.plab-apex-drop {
+	stroke: var(--plab-vy);
+	stroke-width: 1;
+	stroke-dasharray: 2.5 2.5;
+	opacity: 0.65;
+}
+
+.plab-apex-dot {
+	fill: var(--plab-vy);
+}
+
+.plab-proj-dash {
+	stroke: color-mix(in srgb, var(--muted-foreground) 45%, transparent);
+	stroke-width: 0.9;
+	stroke-dasharray: 2.5 2.5;
+}
+
+.plab-vec-v {
+	stroke: var(--plab-accent);
+	stroke-width: 2.2;
+	stroke-linecap: round;
+}
+
+.plab-vec-vx {
+	stroke: var(--plab-vx);
+	stroke-width: 1.65;
+	stroke-dasharray: 4 2.5;
+	stroke-linecap: round;
+}
+
+.plab-vec-vy {
+	stroke: var(--plab-vy);
+	stroke-width: 1.65;
+	stroke-dasharray: 4 2.5;
+	stroke-linecap: round;
+}
+
+.plab-vec-accel {
+	stroke: var(--plab-accel);
+	stroke-width: 1.85;
+	stroke-linecap: round;
+}
+
+.plab-fill-accent {
+	fill: var(--plab-accent);
+}
+
+.plab-fill-vx {
+	fill: var(--plab-vx);
+}
+
+.plab-fill-vy {
+	fill: var(--plab-vy);
+}
+
+.plab-fill-accel {
+	fill: var(--plab-accel);
+}
+
+.plab-label-v {
+	fill: var(--plab-accent);
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 9.5px;
+	font-weight: 700;
+}
+
+.plab-label-vx {
+	fill: var(--plab-vx);
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 9px;
+	font-weight: 600;
+}
+
+.plab-label-vy {
+	fill: var(--plab-vy);
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 9px;
+	font-weight: 600;
+}
+
+.plab-label-accel {
+	fill: var(--plab-accel);
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 9px;
+	font-weight: 600;
+}
+
+.plab-puck-halo {
+	fill: color-mix(in srgb, var(--plab-accent) 22%, transparent);
+}
+
+.plab-puck-body {
+	fill: var(--plab-accent);
+	stroke: var(--background);
+	stroke-width: 1.5;
+}
+
+.plab-puck-core {
+	fill: var(--background);
+}
+
+/* Spring & Carts SVG elements */
+.plab-track-rail {
+	stroke: var(--muted-foreground);
+	stroke-width: 2;
+	stroke-linecap: round;
+}
+
+.plab-wall-block {
+	fill: color-mix(in srgb, var(--border) 60%, var(--card));
+	stroke: var(--muted-foreground);
+	stroke-width: 1.2;
+}
+
+.plab-wall-hatch {
+	stroke: var(--muted-foreground);
+	stroke-width: 1;
+	opacity: 0.7;
+}
+
+.plab-eq-line {
+	stroke: var(--plab-accent);
+	stroke-width: 1.1;
+	stroke-dasharray: 3 3;
+	opacity: 0.7;
+}
+
+.plab-spring-coil {
+	fill: none;
+	stroke: var(--foreground);
+	stroke-width: 1.85;
+	stroke-linejoin: round;
+	stroke-linecap: round;
+	opacity: 0.9;
+}
+
+.plab-mass-block {
+	fill: var(--plab-accent-soft);
+	stroke: var(--plab-accent);
+	stroke-width: 1.8;
+}
+
+.plab-cart-a {
+	fill: var(--plab-accent-soft);
+	stroke: var(--plab-accent);
+	stroke-width: 1.8;
+}
+
+.plab-cart-b {
+	fill: color-mix(in srgb, var(--plab-vy) 16%, var(--card));
+	stroke: var(--plab-vy);
+	stroke-width: 1.8;
+}
+
+.plab-wheel {
+	fill: var(--background);
+	stroke: var(--foreground);
+	stroke-width: 1.3;
+}
+
+.plab-block-label {
+	fill: var(--foreground);
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 9.5px;
+	font-weight: 700;
+}
+
+.plab-block-sub {
+	fill: var(--muted-foreground);
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 8px;
+}
+
+.plab-bar-track {
+	fill: color-mix(in srgb, var(--border) 35%, transparent);
+}
+
+.plab-bar-k {
+	fill: var(--plab-vx);
+}
+
+.plab-bar-u {
+	fill: var(--plab-vy);
+}
+
+.plab-bar-e {
+	fill: var(--plab-accent);
+}
+
+.plab-wave-path {
+	fill: none;
+	stroke: var(--plab-accent);
+	stroke-width: 1.6;
+}
+
+.plab-cm-line {
+	stroke: var(--plab-vx);
+	stroke-width: 1.1;
+	stroke-dasharray: 3 3;
+	opacity: 0.75;
+}
+
+.plab-cm-diamond {
+	fill: var(--plab-vx);
+	stroke: var(--background);
+	stroke-width: 1;
+}
+
+.plab-impact-ring circle {
+	fill: none;
+	stroke: var(--plab-accel);
+	stroke-width: 1.5;
+	opacity: 0.65;
+}
+
+/* Transport & Scrubber */
+.plab-transport {
+	display: flex;
+	flex-direction: column;
+	gap: 0.45rem;
+}
+
+.plab-transport-btns {
+	display: flex;
+	align-items: center;
+	gap: 0.3rem;
+	flex-wrap: wrap;
+}
+
+.plab-btn {
+	padding: 0.36rem 0.65rem;
+	border-radius: 0.5rem;
+	font-size: 0.78rem;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.plab-btn-primary {
+	background: var(--plab-accent);
+	color: var(--background);
+}
+
+.plab-btn-primary:hover:not(:disabled) {
+	filter: brightness(1.06);
+}
+
+.plab-btn-soft {
+	background: var(--plab-accent-soft);
+	color: var(--plab-accent);
+	border-color: var(--plab-accent-line);
+}
+
+.plab-btn-soft:hover:not(:disabled) {
+	background: color-mix(in srgb, var(--plab-accent) 20%, var(--card));
+}
+
+.plab-btn-ghost {
+	background: var(--plab-surface-well);
+	color: var(--foreground);
+	border-color: var(--border);
+}
+
+.plab-btn-ghost:hover:not(:disabled) {
+	border-color: var(--plab-accent-line);
+	color: var(--plab-accent);
+}
+
+.plab-icon-btn {
+	width: 1.85rem;
+	height: 1.85rem;
+	border-radius: 0.48rem;
+	border-color: var(--border);
+	background: var(--plab-surface-well);
+	color: var(--muted-foreground);
+	flex-shrink: 0;
+}
+
+.plab-icon-btn:hover:not(:disabled),
+.plab-icon-btn[aria-expanded="true"] {
+	color: var(--plab-accent);
+	border-color: var(--plab-accent-line);
+	background: var(--plab-accent-soft);
+}
+
+.plab-chip {
+	padding: 0.22rem 0.52rem;
+	border-radius: 999px;
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 0.69rem;
+	font-weight: 500;
+	border-color: var(--border);
+	background: var(--plab-surface-well);
+	color: var(--muted-foreground);
+}
+
+.plab-chip:hover:not(:disabled),
+.plab-chip[aria-pressed="true"] {
+	color: var(--plab-accent);
+	border-color: var(--plab-accent-line);
+	background: var(--plab-accent-soft);
+}
+
+.plab-milestone-btn {
+	margin-left: auto;
+}
+
+.plab-scrub-row {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+.plab-scrub-bound {
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 0.68rem;
+	font-variant-numeric: tabular-nums;
+	color: var(--muted-foreground);
+}
+
+.plab-range {
+	width: 100%;
+	min-width: 0;
+	height: 1.25rem;
+	accent-color: var(--plab-accent);
+	cursor: pointer;
+}
+
+/* Telemetry Grid & Notebook Actions */
+.plab-telemetry-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 0.4rem;
+}
+
+.plab-metric {
+	display: flex;
+	flex-direction: column;
+	gap: 0.1rem;
+	padding: 0.42rem 0.52rem;
+	border-radius: 0.5rem;
+	background: var(--plab-surface-well);
+	border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+	min-width: 0;
+}
+
+.plab-metric-label {
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 0.65rem;
+	color: var(--muted-foreground);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.plab-metric-val {
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 0.82rem;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	color: var(--foreground);
+}
+
+.plab-metric-val small {
+	font-size: 0.68rem;
+	font-weight: 400;
+	color: var(--muted-foreground);
+}
+
+.plab-insert-row {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 0.4rem;
+}
+
+/* Predict & Earn XP Card */
+.plab-challenge-head,
+.plab-params-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.4rem;
+}
+
+.plab-challenge-meta {
+	display: flex;
+	align-items: center;
+	gap: 0.35rem;
+}
+
+.plab-accent-icon {
+	color: var(--plab-accent);
+}
+
+.plab-section-kicker {
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 0.68rem;
+	font-weight: 600;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--muted-foreground);
+}
+
+.plab-xp-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.2rem;
+	padding: 0.12rem 0.45rem;
+	border-radius: 999px;
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 0.67rem;
+	font-weight: 600;
+	background: var(--plab-accent-soft);
+	color: var(--plab-accent);
+	border: 1px solid var(--plab-accent-line);
+}
+
+.plab-xp-badge[data-earned] {
+	background: color-mix(in srgb, var(--plab-ok) 16%, var(--card));
+	color: var(--plab-ok);
+	border-color: color-mix(in srgb, var(--plab-ok) 45%, var(--border));
+}
+
+.plab-challenge-nav {
+	display: flex;
+	gap: 0.25rem;
+}
+
+.plab-challenge-prompt {
+	margin: 0;
+	font-size: 0.87rem;
+	font-weight: 500;
+	color: var(--foreground);
+	line-height: 1.4;
+}
+
+.plab-options {
+	display: flex;
+	flex-direction: column;
+	gap: 0.32rem;
+}
+
+.plab-option {
+	width: 100%;
+	justify-content: flex-start;
+	text-align: left;
+	padding: 0.42rem 0.55rem;
+	border-radius: 0.5rem;
+	border-color: var(--border);
+	background: var(--plab-surface-well);
+	font-size: 0.82rem;
+}
+
+.plab-option:hover:not(:disabled) {
+	border-color: var(--plab-accent-line);
+}
+
+.plab-option[data-selected] {
+	border-color: var(--plab-accent);
+	background: var(--plab-accent-soft);
+}
+
+.plab-option[data-correct] {
+	border-color: var(--plab-ok);
+	background: color-mix(in srgb, var(--plab-ok) 14%, var(--card));
+}
+
+.plab-option[data-wrong] {
+	border-color: var(--plab-accel);
+	background: color-mix(in srgb, var(--plab-accel) 12%, var(--card));
+}
+
+.plab-option-key {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 1.3rem;
+	height: 1.3rem;
+	border-radius: 0.35rem;
+	flex-shrink: 0;
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 0.72rem;
+	font-weight: 700;
+	background: var(--card);
+	border: 1px solid var(--border);
+	color: var(--foreground);
+}
+
+.plab-option[data-selected] .plab-option-key {
+	background: var(--plab-accent);
+	border-color: var(--plab-accent);
+	color: var(--background);
+}
+
+.plab-option-text {
+	flex: 1;
+	min-width: 0;
+}
+
+.plab-challenge-actions {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem;
+	flex-wrap: wrap;
+}
+
+.plab-hint-text {
+	font-size: 0.76rem;
+	color: var(--muted-foreground);
+	flex: 1;
+	min-width: 8rem;
+}
+
+.plab-reveal-box {
+	padding: 0.55rem 0.65rem;
+	border-radius: 0.55rem;
+	border: 1px solid var(--plab-accent-line);
+	background: var(--plab-accent-soft);
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+}
+
+.plab-reveal-box[data-outcome="correct"] {
+	border-color: color-mix(in srgb, var(--plab-ok) 45%, var(--border));
+	background: color-mix(in srgb, var(--plab-ok) 10%, var(--card));
+}
+
+.plab-reveal-verdict {
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 0.74rem;
+	font-weight: 700;
+	color: var(--foreground);
+}
+
+.plab-reveal-explain {
+	margin: 0;
+	font-size: 0.81rem;
+	color: var(--foreground);
+}
+
+.plab-reveal-evidence {
+	margin: 0;
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 0.72rem;
+	color: var(--muted-foreground);
+}
+
+/* Parameters Sliders */
+.plab-preset-group {
+	display: flex;
+	gap: 0.3rem;
+}
+
+.plab-param-grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 0.45rem;
+}
+
+.plab-param {
+	display: flex;
+	flex-direction: column;
+	gap: 0.12rem;
+}
+
+.plab-param-row {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 0.5rem;
+	font-size: 0.8rem;
+}
+
+.plab-param-name {
+	color: var(--muted-foreground);
+}
+
+.plab-param-name strong {
+	font-family: var(--font-ui, ui-monospace, monospace);
+	color: var(--foreground);
+	font-weight: 600;
+	margin-right: 0.2rem;
+}
+
+.plab-param-val {
+	font-family: var(--font-ui, ui-monospace, monospace);
+	font-size: 0.76rem;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	color: var(--foreground);
+}
+
+/* Size to the side panel, including split-view tablets on a wide screen. */
+@container plab (max-width: 21rem) {
+	.plab-tabs {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	.plab-tab { flex-direction:row; gap:.3rem; }
+	.plab-apparatus { width:1.9rem; height:1.15rem; }
+	.plab-insert-row .plab-btn {
+		padding-inline: 0.25rem;
+		white-space: normal;
+	}
+	.plab-challenge-meta,
+	.plab-param-row {
+		flex-wrap: wrap;
+		row-gap: 0.2rem;
+	}
+	.plab[data-lab="forces"] .plab-transport-btns {
+		display: grid;
+		grid-template-columns: 1fr repeat(3, 2.375rem);
+	}
+	.plab[data-lab="forces"] .plab-milestone-btn {
+		margin-left: 0;
+	}
+	.plab[data-lab="forces"] .plab-milestone-btn + .plab-chip {
+		grid-column: span 3;
+	}
+}
+
+@container plab (max-width: 17rem) {
+	.plab-tab { flex-direction:column; gap:.12rem; padding-inline:0; }
+	.plab-apparatus { width:2.35rem; height:1.32rem; }
+	.plab-stage-bar, .plab-stage-toggles, .plab-params-head { flex-wrap:wrap; }
+	.plab .plab-telemetry-grid, .plab-insert-row { grid-template-columns:minmax(0,1fr); }
+	.plab .plab-metric:nth-child(even) { border-inline-start:0; }
+	.plab .plab-metric + .plab-metric { border-top:1px dashed var(--border); }
+	.plab .plab-transport-btns, .plab[data-lab="forces"] .plab-transport-btns {
+		display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+	}
+	.plab-transport-btns button.plab-icon-btn { width:100%; }
+	.plab-transport-btns .plab-btn, .plab-transport-btns .plab-chip { grid-column:1/-1; margin-left:0; }
+	.plab[data-lab="forces"] .plab-transport-btns .plab-icon-btn { width:100%; }
+}
+
+/* Scale cleanly when the panel is wider than 520px */
+@container plab (min-width: 520px) {
+	.plab-telemetry-grid {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+
+	.plab-param-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0.55rem 0.85rem;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.plab button {
+		transition: none;
+	}
+}

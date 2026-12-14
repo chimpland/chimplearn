@@ -22,9 +22,10 @@ export async function mountPluginChrome(frontend: PluginFrontendModule, children
 		HTMLElement: dom.window.HTMLElement, Element: dom.window.Element, Node: dom.window.Node,
 		HTMLInputElement: dom.window.HTMLInputElement, HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
 		MutationObserver: dom.window.MutationObserver, CustomEvent: dom.window.CustomEvent,
-		getComputedStyle: (element: HTMLElement) => ({
+		getComputedStyle: (element: Element) => ({
 			columnGap: element.tagName === "HEADER" ? "12" : "4", paddingLeft: "12", paddingRight: "12",
-			flexGrow: element.className.includes("flex-1") ? "1" : "0", minWidth: "16", marginLeft: "0", marginRight: "0",
+			// The layout probe also measures SVG icons, whose className is animated.
+			flexGrow: element.classList.contains("flex-1") ? "1" : "0", minWidth: "16", marginLeft: "0", marginRight: "0",
 			getPropertyValue: () => "", display: "block", visibility: "visible",
 		}),
 		requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(0), 0),
@@ -45,7 +46,7 @@ export async function mountPluginChrome(frontend: PluginFrontendModule, children
 	Object.defineProperty(dom.window.HTMLElement.prototype, "clientWidth", { configurable: true, get() { return width; } });
 	Object.defineProperty(dom.window.HTMLElement.prototype, "scrollWidth", { configurable: true, get() { return this.hasAttribute("data-plugin-chrome-title") ? 200 : 80; } });
 	dom.window.HTMLElement.prototype.getBoundingClientRect = function () {
-		const w = this.className.includes("h-9") ? 80 : 36;
+		const w = this.classList.contains("h-9") ? 80 : 36;
 		return { top: 0, bottom: 36, left: 0, right: w, width: w, height: 36, x: 0, y: 0, toJSON() {} };
 	};
 	const restorePreparedDom = prepareDom?.(dom);

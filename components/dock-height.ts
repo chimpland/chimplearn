@@ -109,7 +109,7 @@ export function regionChrome(region: HTMLElement): number {
 /** The dock's height-variable region: a two-column question's column row
  * (both columns cap at --dock-max-h and scroll on their own) or, first in
  * document order otherwise, the single question/problem scroll area. */
-export const DOCK_HEIGHT_REGION = "[data-dock-height-region], [data-dock-scroll-area]";
+export const DOCK_HEIGHT_REGION = "[data-answer-workspace] [data-answer-panes], [data-dock-height-region], [data-dock-scroll-area]";
 
 /** Read natural geometry before writing any constraints. Cancel the shell's
  * animated height out of both ancestor measurements, then substitute its
@@ -122,6 +122,8 @@ export function syncDockHeight(elements: DockHeightElements, expanded: boolean) 
 	const question = expanded ? content.querySelector<HTMLElement>(DOCK_HEIGHT_REGION) : null;
 	const height = (el: HTMLElement) => el.getBoundingClientRect().height;
 	const shellStyle = getComputedStyle(shell);
+	const spread = question?.hasAttribute("data-answer-panes") ? question : null;
+	const readingHeight = question ? minContentHeight(question) : 0;
 	const budget = dockHeightBudget({
 		columnHeight: column.clientHeight,
 		outsideHeight: Math.max(height(block) - height(viewport), 0),
@@ -129,16 +131,33 @@ export function syncDockHeight(elements: DockHeightElements, expanded: boolean) 
 		shellBorderHeight: pixels(shellStyle.borderTopWidth) + pixels(shellStyle.borderBottomWidth),
 		contentHeight: height(content),
 		questionHeight: question ? height(question) : null,
-		questionPaddingHeight: question ? regionChrome(question) : 0,
-		questionMinContentHeight: question ? minContentHeight(question) : 0,
+		// These panes share a row. Subtracting the neighboring answer's
+		// height from the prompt would collapse it as the notebook grows.
+		questionPaddingHeight: question && !spread ? regionChrome(question) : 0,
+		questionMinContentHeight: readingHeight,
 		...(question ? { questionNaturalHeight: naturalRegionHeight(question, height(question)) } : {}),
 	});
+	// A split quiz needs room for the heading, some prompt text, a choice
+	// and its confidence control at once. On very short windows allow the
+	// outer dock to scroll, but keep a finite cap on both inner pages.
+	if (spread && budget.questionMaxHeight !== null) {
+		const rem = pixels(getComputedStyle(column.ownerDocument.documentElement).fontSize);
+		const floor = spread.querySelector("[data-question-options]")
+			? Math.max(18 * rem, readingHeight + 13 * rem)
+			: Math.max(14 * rem, readingHeight + 5 * rem);
+		if (budget.questionMaxHeight < floor) {
+			budget.questionMaxHeight = Math.ceil(floor);
+			budget.scrollWholeContent = true;
+		}
+	}
 	if (budget.questionMaxHeight === null) block.style.removeProperty("--dock-max-h");
-	else block.style.setProperty("--dock-max-h", budget.scrollWholeContent ? "none" : `${budget.questionMaxHeight}px`);
+	else block.style.setProperty("--dock-max-h", budget.scrollWholeContent && !spread ? "none" : `${budget.questionMaxHeight}px`);
 	viewport.style.maxHeight = `${budget.viewportMaxHeight}px`;
+	viewport.style.setProperty("--dock-viewport-h", `${budget.viewportMaxHeight}px`);
 	// Overflow is visible in normal layouts: keep the shell's shadow intact.
 	// The stats/model toolbar is a sibling, never inside this overflow box.
 	viewport.style.overflowY = budget.scrollWholeContent ? "auto" : "visible";
+	viewport.toggleAttribute("data-dock-overflow", budget.scrollWholeContent);
 	// Clamp animated starting heights too, so a previous tall variant cannot
 	// paint above the column while morphing into a constrained layout.
 	shell.style.maxHeight = budget.scrollWholeContent ? "none" : `${budget.shellMaxHeight}px`;
@@ -181,7 +200,9 @@ export function useDockHeight({
 		else {
 			block.style.removeProperty("--dock-max-h");
 			viewport.style.removeProperty("max-height");
+			viewport.style.removeProperty("--dock-viewport-h");
 			viewport.style.removeProperty("overflow-y");
+			viewport.removeAttribute("data-dock-overflow");
 			shell.style.removeProperty("max-height");
 		}
 		onLayout?.();

@@ -10,6 +10,8 @@ import { useEnterSubmits } from "@/components/enter-submits";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
 import { PathInput } from "@/components/path-input";
+import { VoiceField, useAnswerEdit } from "./voice-field";
+import { PromptTitle } from "./answer-navigation";
 import type { PrepareThinkingSubmission } from "./plugin-submission-adapters";
 import { LearnerImageStrip, useLearnerImageClipboard } from "./learner-image-clipboard";
 import { cn } from "@/lib/utils";
@@ -71,6 +73,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 	const clipboard = useLearnerImageClipboard(Boolean(expanded && onPrepareSubmission && !customInput));
 	const rootRef = useRef<HTMLElement>(null);
 	const [nativeThinking, setNativeThinking] = useState("");
+	const edit = useAnswerEdit();
 	const custom = useRef(customInput); custom.current = customInput;
 	const thinking = customInput ? customInput.thinking : nativeThinking;
 	const setThinking = (value: string) => { if (custom.current) custom.current.onThinkingChange(value); else setNativeThinking(value); };
@@ -100,14 +103,14 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 
 	useLayoutEffect(() => { viewReader?.changed?.(); }, [viewReader, thinking]);
 	const submit = () => {
-		if (compactionRunning || preparing) return;
+		if (compactionRunning || preparing || edit.waiting.current) return;
 		const prepare = customInput?.prepare ?? onPrepareSubmission;
 		if (prepare) {
 			if (customInput ? !customInput.ready : (!thinkingRef.current.trim() && !hasPendingInput && !clipboard.images.length)) return;
 			let capturedRevision = editRevision.current;
 			prepare(() => { capturedRevision = editRevision.current; return customInput ? thinkingRef.current : thinkingRef.current.trim(); }, captured => {
 				if (editRevision.current === capturedRevision && (customInput ? thinkingRef.current : thinkingRef.current.trim()) === captured) { thinkingRef.current = ""; setThinking(""); }
-			}, customInput ? undefined : clipboard.capture);
+			}, customInput ? undefined : clipboard.capture, () => !edit.waiting.current);
 			return;
 		}
 		const text = thinkingRef.current.trim();
@@ -143,14 +146,14 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 	return (
 		<div ref={element => { rootRef.current = element; }} data-testid="practice-dock" data-problem={problemCallId}>
 			{!expanded && bar}
-			<div hidden={!expanded}>
+			<div hidden={!expanded} data-answer-panes={customInput ? undefined : ""}>
 			{/* The agent's half: the 'Problem' eyebrow (mirroring the quiz
 			    cards' label row — owner round, 2026-10-05) + the statement,
 			    markdown + LaTeX rendered, capped by the measured column
 			    (--dock-max-h; the old fixed 40vh cut long problems short). */}
-			<div data-dock-scroll-area="" className="max-h-[var(--dock-max-h,40vh)] overflow-y-auto px-4 pt-3 pb-2">
-				<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Problem</div>
-				<div className="lh-prose text-[15px]">
+			<div data-answer-prompt="" data-dock-scroll-area="" className="max-h-[var(--dock-max-h,40vh)] overflow-y-auto px-4 pt-3 pb-2">
+				<PromptTitle className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground" question={input.statement}>Problem</PromptTitle>
+				<div data-prompt-text="" className="lh-prose text-[15px]">
 					<ToolContentResponse>{input.statement}</ToolContentResponse>
 				</div>
 			</div>
@@ -161,19 +164,19 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 			    Shift+Enter makes a newline — less to decide about. */}
 			<div
 				data-testid="practice-thinking-field"
+				data-answer-editor=""
+				{...edit.controls}
 				className="m-1.5 rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
 			>
-				<div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-					YOUR THINKING
-				</div>
-				<LearnerImageStrip clipboard={clipboard} />
+				<VoiceField kind="practice" fieldLabel="YOUR THINKING" enabled={!customInput} value={thinking} questionText={input.statement} onEditingChange={edit.change}
+					onChange={value => { thinkingRef.current = value; editRevision.current++; setThinking(value); }}
+					canSubmit={() => !preparing && !compactionRunning && (!!thinkingRef.current.trim() || hasPendingInput || clipboard.images.length > 0)}
+					onSubmit={submit}>
+				{draft => <><LearnerImageStrip clipboard={clipboard} />
 				<PathInput
 					onPasteImages={clipboard.onPasteImages}
-					value={thinking}
-					onValueChange={(value) => {
-						thinkingRef.current = value; editRevision.current++;
-						setThinking(value);
-					}}
+					placeholder="Work here, think out loud."
+					{...draft}
 					onKeyDown={(e) => {
 						if (!isInteractionScopeEligible(e.currentTarget, controller)) return;
 						// Esc ends dictation — stopPropagation claims it (the
@@ -192,23 +195,23 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 							submit();
 						}
 					}}
-					placeholder="Work here, think out loud."
 					className={cn(
 						"field-sizing-content lh-input max-h-64 min-h-16 w-full resize-none bg-transparent px-2.5 pb-2 outline-none placeholder:text-muted-foreground",
 					)}
-				/>
+				/></>}
+				</VoiceField>
 				{/* The submit row (owner round 4, 2026-10-05): IDENTICAL to the
 				    question dock's — hint left, the SAME Button (h-9, px-3.5),
 				    one p-1 row. Corner radii concentric: shell 16 − m-1.5 (6) =
 				    field 10 − p-1 (4) = button 6. */}
-				<div className="flex items-center justify-between gap-2 p-1">
+				<div data-answer-footer="" className="flex items-center justify-between gap-2 p-1">
 					<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
-						{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
+						{compactionRunning ? "compacting session…" : edit.pending ? "Waiting for your edit" : edit.hint ?? "↵ submits · ⇧↵ newline"}
 					</span>
 					<Button
 						type="button"
 						data-testid="practice-send"
-						disabled={(customInput ? !customInput.ready : (!thinking.trim() && !hasPendingInput && !clipboard.images.length)) || compactionRunning || preparing}
+						disabled={(customInput ? !customInput.ready : (!thinking.trim() && !hasPendingInput && !clipboard.images.length)) || compactionRunning || preparing || edit.pending}
 						onClick={() => submit()}
 						className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium"
 					>

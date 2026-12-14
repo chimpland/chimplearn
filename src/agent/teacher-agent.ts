@@ -16,6 +16,7 @@ import { CUSTOM_PROVIDER } from "../core/auth-keys.ts";
 import { PATHS } from "../../config.ts";
 import { APP_IDENTITY, piEngineFor, type PiEngine } from "./models.ts";
 import { effectivePromptSegments, SAVED_SESSION_EVIDENCE_SEGMENT } from "./prompt-segments.ts";
+import { mixedProbing, mixedTeaching } from "./mixed-questions.ts";
 import {
 	askUserQuestionTool,
 	createProberTools,
@@ -36,7 +37,8 @@ import { createReadTool, readTool } from "./tools/read.ts";
 import { quizInputObject, quizInputProblems } from "../core/question-core.ts";
 import { QUERY_SESSIONS_TOOL, QUESTION_TOOLS, TOGGLEABLE_TOOLS, type EnabledTools } from "../core/pending.ts";
 import type { PluginToolContext } from "../core/plugins.ts";
-import { toLlmMessages, nativeInputCause, PRACTICE_PROBLEM_TOOL } from "../core/native-messages.ts";
+import { toLlmMessages, nativeInputCause, PRACTICE_PROBLEM_TOOL, sendToUserText, SEND_TO_USER_TOOL } from "../core/native-messages.ts";
+import type { QuestionAnswerData } from "../core/question-core.ts";
 import type { ChatGPTRequestCycle } from "./chatgpt-request-cycle.ts";
 import { usageWasAdmitted } from "./subscription-request-cycle.ts";
 import { PluginQuestionLedger, type NativePluginQuestionContribution } from "./plugin-question-tools.ts";
@@ -158,6 +160,37 @@ export interface AgentBuildOptions {
 	 *  <chatId>.jsonl via providerEventObserver — the GLM-truncation /
 	 *  DeepSeek-id incident layer. Absent or env-off → no observer. */
 	chatId?: string;
+}
+
+// Do not try to grade the tutor. Reject only an empty turn or a bare verdict.
+function hasFeedback(text: string) {
+	const value = text.normalize("NFKC").toLowerCase().replace(/[’‘]/g, "'")
+		.replace(/[\p{Cf}*_]/gu, "").replace(/[.,:;!?…—–\s-]+/g, " ").trim();
+	if (!value) return false;
+	const verdict = value.replace(/(?:^| )(?:try again|next question|give it another try)$/, "")
+		.replace(/^(?:that's|that is|you're|you are) /, "");
+	return !!verdict && !/^(?:wrong|incorrect|not quite(?: right)?|not right|not correct|no|nope|almost|close|yes|right|correct|exactly|good job)$/.test(verdict) &&
+		!/^(?:the )?(?:correct )?answer (?:is|was) (?:option )?[a-z]$/.test(verdict);
+}
+
+// Look back only to the last learner input. Tool errors, scaffolding and
+// private thinking cannot stand in for an explanation after a missed check.
+function needsReteaching(messages: readonly AgentMessage[]) {
+	const delivered = new Set<string>();
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const message = messages[i]!;
+		if (message.role === "user") return false;
+		if (message.role === "assistant" && message.stopReason !== "aborted" && message.stopReason !== "error" &&
+			message.content.some(block => block.type === "text" ? hasFeedback(block.text) :
+				block.type === "toolCall" && delivered.has(block.id) && hasFeedback(sendToUserText(block) ?? ""))) return false;
+		if (message.role !== "toolResult" || message.isError) continue;
+		if (message.toolName === SEND_TO_USER_TOOL) delivered.add(message.toolCallId);
+		if (!(QUESTION_TOOLS as readonly string[]).includes(message.toolName)) continue;
+		const answer = message.details as Partial<QuestionAnswerData> | undefined;
+		return message.toolName === "quiz" && answer?.kind === "quiz" && !answer.dismissed &&
+			answer.questionType !== "predict" && (answer.correct === false || answer.dontKnow === true);
+	}
+	return false;
 }
 
 /**
@@ -321,6 +354,10 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 	const stopper = makeQuestionStopper(kind);
 	const narrationGuard = narrationGuardApplies(kind, engine.model, opts.tools !== undefined);
 	const narrationHooks = narrationGuard ? makeNarrationGuard() : undefined;
+	const checkTeaching = kind === "teacher" && opts.tools === undefined && process.env.LH_CHIMPLEARN === "1";
+	const delivered = new WeakSet<object>();
+	const rejected = new WeakSet<object>();
+	let silentRetries = 0;
 	// Bind native read and preserve the kind/model-aware Claude output gate
 	// before resolving additive plugins. Explicit registries remain caller-owned.
 	const memory = opts.tools === undefined && opts.chatId && opts.toolToggles?.[QUERY_SESSIONS_TOOL] !== false
@@ -334,9 +371,12 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 			: []),
 		...(memory ? [createQuerySessionsTool(memory.query), createGrepSessionsTool(memory.grep)] : []),
 	];
-	const composedPrompt = opts.promptSwitches || memory
+	const sourcePrompt = opts.promptSwitches || memory
 		? composeInstructions(kind, opts.promptSwitches, !!memory)
 		: composedInstructions[kind]!;
+	const mixed = !opts.tools && opts.toolToggles?.mixedQuestions && kind !== "practice" &&
+		tools.some(tool => tool.name === (kind === "teacher" ? "explain" : "recall"));
+	const composedPrompt = mixed ? [sourcePrompt, kind === "teacher" ? mixedTeaching : mixedProbing].join("\n\n---\n\n") : sourcePrompt;
 	const builtinPrompt = narrationGuard ? `${composedPrompt}\n\n---\n\n${SEND_TO_USER_DELIVERY_RULE}` : composedPrompt;
 	const contributions = opts.tools === undefined && opts.chatId && opts.pluginContributions
 		? opts.pluginContributions({ chatId: opts.chatId, agent: kind }, [...CONVERSATION_TOOL_NAMES, ...builtinTools.map(tool => tool.name)])
@@ -369,9 +409,24 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 		...(providerEvents ? { onProviderStreamEvent: providerEvents } : {}),
 		// Both policies share the SDK hook: preserve delivered-prose tracking
 		// and exact plugin occurrence binding rather than overwriting either.
-		...(questionLedger || narrationHooks ? {
+		...(questionLedger || narrationHooks || checkTeaching ? {
 			...narrationHooks,
+			afterToolCall: async (context: import("@earendil-works/pi-agent-core").AfterToolCallContext) => {
+				const prose = sendToUserText(context.toolCall);
+				if (!context.isError && !context.result.isError && prose && hasFeedback(prose)) delivered.add(context.assistantMessage);
+				return narrationHooks?.afterToolCall?.(context);
+			},
 			beforeToolCall: async (context: import("@earendil-works/pi-agent-core").BeforeToolCallContext) => {
+				const { toolCall, assistantMessage } = context;
+				if (checkTeaching && (toolCall.name === "quiz" || toolCall.name === "explain") &&
+					!delivered.has(assistantMessage) && needsReteaching(context.context.messages)) {
+					if (!rejected.has(assistantMessage)) {
+						rejected.add(assistantMessage);
+						silentRetries++;
+					}
+					return { block: true, terminate: silentRetries >= 2,
+						reason: "Explain the first missing step to the learner. Show a worked correction before asking a short check on that step." };
+				}
 				const guarded = await narrationHooks?.beforeToolCall?.(context);
 				if (guarded?.block) return guarded;
 				questionLedger?.validatedCall(context);
@@ -383,7 +438,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 		// exits BEFORE the steering poll — the parked-marker stranding our
 		// Wave C registerLiveAgent-before-runPiTurn design depends on.
 		// undefined preserves normal scheduling (the old boolean false).
-		finishTurn: (turn) => (turn.toolResults.some(result => questionLedger?.isAcknowledgment(result) || (kind === "practice" && isPluginProblemPoseAcknowledgment(result))) || stopper(turn) ? { action: "end" } : undefined),
+		finishTurn: (turn) => ((silentRetries >= 2 && rejected.has(turn.message)) || turn.toolResults.some(result => questionLedger?.isAcknowledgment(result) || (kind === "practice" && isPluginProblemPoseAcknowledgment(result))) || stopper(turn) ? { action: "end" } : undefined),
 		// Wave C (2026-09-26, owner correction same day): markers handed to a
 		// live run drain from pi's STEERING queue — the lesson loop is one
 		// continuous teach→quiz→teach run, so delivery must inject at turn

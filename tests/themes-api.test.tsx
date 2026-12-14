@@ -45,10 +45,10 @@ const list = async () => ((await (await getThemes()).json()) as { themes: Theme[
 
 /** The Settings section exactly as the app mounts it after a reload. */
 function renderSection(): string {
-	const { appearance, theme } = readThemeBoot();
+	const { appearance, theme, defaultTheme } = readThemeBoot();
 	return renderToStaticMarkup(
 		<InteractionLayersProvider>
-			<AppearanceProvider initialAppearance={appearance} initialTheme={theme}>
+			<AppearanceProvider initialAppearance={appearance} initialTheme={theme} defaultTheme={defaultTheme}>
 				<AppearanceSection appearance={appearance} onSectionChange={() => true} />
 			</AppearanceProvider>
 		</InteractionLayersProvider>,
@@ -72,6 +72,26 @@ const ayu = {
 };
 
 describe("picking a preset recolors the app and keeps my overrides", () => {
+	it("Chimplearn highlights the active theme and reading font before and after a saved change", async () => {
+		const previous = process.env.LH_CHIMPLEARN;
+		try {
+			process.env.LH_CHIMPLEARN = "1";
+			writeSettingsRecord({ version: 1 });
+			const initial = renderSection();
+			assert.ok(pressed(initial, "chimpland"));
+			assert.match(initial, /data-testid="font-trigger"[^>]*>[\s\S]*?Lexend Deca/);
+			assert.equal((await put("appearance", { theme: "chimpland-paper", fontFamily: "Georgia" })).status, 200);
+			const saved = renderSection();
+			assert.ok(pressed(saved, "chimpland-paper"));
+			assert.match(saved, /data-testid="font-trigger"[^>]*>[\s\S]*?Georgia/);
+			assert.equal((await put("appearance", { theme: "default" })).status, 200);
+			assert.ok(pressed(renderSection(), "default"));
+		} finally {
+			if (previous === undefined) delete process.env.LH_CHIMPLEARN;
+			else process.env.LH_CHIMPLEARN = previous;
+		}
+	});
+
 	it("the background override survives the switch and paints over Latte", async () => {
 		writeSettingsRecord({ version: 1, appearance: { background: "#101010" } });
 		// The theme grid composes the whole section with the new id.

@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { StudyRoom } from "./study/studio";
 import { usePathname, useRouter } from "next/navigation";
 import { MenuShell } from "@/components/menu-shell";
 import { DeleteFolderDialog, DeleteSessionDialog, folderDeleteCopy, type DeleteDialogCopy } from "@/components/delete-session-dialog";
@@ -9,7 +10,7 @@ import type { ChatDeleteMode, ThemeMode } from "@/src/core";
 import { DumbbellIcon, FolderPlusIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
 import { ActivitySection } from "@/components/activity-dock";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
-import { LhMark } from "@/components/lh-mark";
+import Image from "next/image";
 import { BrailleSpinner } from "@/components/braille-spinner";
 import { KeyboardShortcuts } from "@/components/keyboard-shortcuts";
 import { SettingsDialogProvider, useSettingsDialog } from "@/components/settings/settings-dialog.tsx";
@@ -35,10 +36,9 @@ import { InteractionLayersProvider, useInteractionLayers, useOptionalInteraction
 import { StartupMessage, type StartupMessageOffer } from "@/components/startup-message";
 
 /**
- * Toggleable sidebar — NOT a modal drawer: no backdrop, no focus theft. It
- * sits inline next to the content and can stay open while working in a
- * session. Open state persists across pages (provider lives in the root
- * layout) and across reloads (localStorage).
+ * The desktop sidebar sits alongside the lesson and remembers its open
+ * state across pages and reloads. A small browser window gets a transient
+ * drawer with keyboard focus and an explicit way back to the lesson.
  */
 
 const STORAGE_KEY = "lh:sidebar-open";
@@ -48,14 +48,13 @@ const STORAGE_KEY = "lh:sidebar-open";
  * sidebar would squeeze the page below the 640px window floor (the two
  * numbers compose: 640 + 288 sidebar = 928), so it auto-closes — and
  * auto-RESTORES when the window widens again (owner choice: the sidebar
- * pops back, not a manual re-open). The whole behavior is one expression:
- * rendered = pref && !narrow, where pref is the persisted user choice.
+ * pops back without a manual re-open). Wide windows use the saved choice.
  * Manual closes persist and stay closed; auto-close does not touch the
  * preference. Opening the sidebar while narrow asks the Electron shell to
  * widen the window to the threshold (window.lh.expandWindow, IPC in
  * electron/main.cjs) — the resize listener flips `narrow` and the sidebar
- * appears. In the plain browser there is no window to widen and no
- * suppression — a narrow tab opens the sidebar if the user says so.
+ * appears. A browser tab below 680px instead uses the available width
+ * for one view at a time. The drawer never changes the saved choice.
  *
  * Mirrors SIDEBAR_AUTOCLOSE in electron/main.cjs — keep in sync.
  */
@@ -108,9 +107,10 @@ declare global {
 	}
 }
 
-const SidebarContext = createContext<{ open: boolean; requestedOpen: boolean; toggle: () => void }>({
+const SidebarContext = createContext<{ open: boolean; requestedOpen: boolean; drawer: boolean; toggle: () => void }>({
 	open: false,
 	requestedOpen: false,
+	drawer: false,
 	toggle: () => {},
 });
 
@@ -132,6 +132,9 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	// mismatch); the stored value is applied after mount.
 	const [open, setOpen] = useState(false);
 	const [narrow, setNarrow] = useState(false);
+	const [drawer, setDrawer] = useState(false);
+	const route = usePathname();
+	useEffect(()=>setDrawer(false),[route]);
 	const [mounted, setMounted] = useState(false);
 
 	useEffect(() => {
@@ -167,8 +170,11 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	// Both this and the mount effect land before the first paint, so a
 	// narrow window never flashes the open sidebar on load.
 	useEffect(() => {
-		if (!IS_ELECTRON) return; // plain-browser tabs open freely
-		const onResize = () => setNarrow(window.innerWidth < SIDEBAR_AUTOCLOSE);
+		const onResize = () => {
+			const compact = window.innerWidth < (IS_ELECTRON ? SIDEBAR_AUTOCLOSE : 680);
+			if (!compact) setDrawer(false);
+			setNarrow(compact);
+		};
 		onResize();
 		window.addEventListener("resize", onResize);
 		return () => window.removeEventListener("resize", onResize);
@@ -180,17 +186,25 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 		// listener flips `narrow` and the sidebar appears. The preference
 		// persists like any other open, so a restart at a narrow width
 		// still auto-restores when widened.
-		if (narrow && !open) {
-			localStorage.setItem(STORAGE_KEY, "0");
+		// When auto-hidden, the preference may already be open. Either
+		// way the visible control says "Open sidebar".
+		if (narrow) {
+			if (!IS_ELECTRON) {
+				setDrawer(visible=>!visible);
+				return;
+			}
+			localStorage.setItem(STORAGE_KEY, "1");
 			setOpen(true);
-			window.lh?.expandWindow();
+			// Request the threshold in CSS pixels, so a zoomed window
+			// grows enough for the sidebar to appear.
+			window.lh?.expandWindow(SIDEBAR_AUTOCLOSE);
 			return;
 		}
 		setOpen((v) => {
 			localStorage.setItem(STORAGE_KEY, v ? "0" : "1");
 			return !v;
 		});
-	}, [narrow, open]);
+	}, [narrow]);
 
 	// ⌘B: the global shortcut dispatches kbdEventForAction("toggle-sidebar")
 	// and the context answers on exactly that name — the shared spelling
@@ -206,9 +220,9 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	}, [toggle]);
 
 	return (
-		<SidebarContext.Provider value={{ open: open && !narrow, requestedOpen: open, toggle }}>
+		<SidebarContext.Provider value={{ open: narrow ? drawer : open, requestedOpen: open, drawer, toggle }}>
 			{/* transitions gated on mount: no slide-in flash on page load */}
-			<div className={cn("flex h-dvh", mounted && "[&_.sidebar-motion]:transition-[width,margin,opacity]")}>{children}</div>
+			<div data-sidebar-drawer={drawer || undefined} className={cn("flex h-dvh", mounted && "[&_.sidebar-motion]:transition-[width,margin,opacity]")}>{children}</div>
 		</SidebarContext.Provider>
 	);
 }
@@ -340,6 +354,7 @@ export function SessionRow({
 			onContextMenu={onContextMenu}
 			data-testid={kbdSelected ? "session-row-kbd" : "session-row"}
 			data-session-id={chat.id}
+			aria-current={active ? "page" : undefined}
 			className={cn(
 				"relative flex w-full items-center gap-2 pr-3 text-left hover:bg-accent",
 				compact ? SIDEBAR_COMPACT_ROW : "py-2",
@@ -426,7 +441,16 @@ const KIND_FILTER_KEY = "lh:session-kind-filter";
 function SessionsSidebar() {
 	const { appearance: { compactSessionList } } = useAppearance();
 	const interactions = useInteractionLayers();
-	const { open, toggle } = useSidebar();
+	const { open, drawer, toggle } = useSidebar();
+	const drawerFocus = useRef(false);
+	const closeButton = useRef<HTMLButtonElement>(null);
+	useEffect(()=>{
+		if (drawer) closeButton.current?.focus({preventScroll:true});
+		else if (drawerFocus.current && !open && (document.activeElement === document.body || document.activeElement?.closest("aside.sidebar-motion"))) {
+			document.querySelector<HTMLButtonElement>('[aria-label="Open sidebar"]')?.focus({preventScroll:true});
+		}
+		drawerFocus.current = drawer;
+	},[drawer,open]);
 	const [chats, setChats] = useState<ChatListItem[] | null>(null);
 	const [query, setQuery] = useState("");
 	const [kindFilter, setKindFilter] = useState<SessionKindFilter>("all");
@@ -447,8 +471,9 @@ function SessionsSidebar() {
 	   message is sent (and that message becomes its title). Search: a
 	   client-side filter over the poll snapshot — no server round trip. */
 	const newSession = useCallback(() => {
+		if (drawer) toggle();
 		router.push("/chat/new");
-	}, [router]);
+	}, [drawer, toggle, router]);
 
 	/* FUZZY (owner round 8, 2026-10-05): subsequence match ranked by
 	 * fuzzyScore — prefix beats word-boundary beats scattered. FOLDERS
@@ -486,6 +511,7 @@ function SessionsSidebar() {
 	// The keyboard walk follows the visible session rows in tree order.
 	const shown = useMemo(() => rows?.flatMap((r) => r.type === "session" ? [r.session] : []) ?? null, [rows]);
 
+	const [listFailed, setListFailed] = useState(false);
 	const refreshInFlightRef = useRef(false);
 	const refresh = useCallback(async () => {
 		// In-flight coalesce (S6): event bursts may land several refresh
@@ -495,11 +521,14 @@ function SessionsSidebar() {
 		refreshInFlightRef.current = true;
 		try {
 			const res = await fetch("/api/chats", { cache: "no-store" });
+			if (!res.ok) throw new Error("Session list unavailable");
 			const d = (await res.json()) as { chats: ChatListItem[] };
+			if (!Array.isArray(d.chats)) throw new Error("Missing session list");
 			setChats(d.chats);
+			setListFailed(false);
 		} catch {
 			// a transient failure keeps the last snapshot
-			setChats((prev) => prev ?? []);
+			setListFailed(true);
 		} finally {
 			refreshInFlightRef.current = false;
 		}
@@ -666,17 +695,23 @@ function SessionsSidebar() {
 		[pathname, router],
 	);
 
+	// Native window expansion can arrive several frames after the shortcut.
+	// Only transfer focus once the sidebar has actually opened.
+	const [searchRequested, setSearchRequested] = useState(false);
 	useEffect(() => {
 		const onFocusSearch = () => {
 			if (interactions.getActiveModal() || interactions.getTopLayer()?.kind === "popup") return;
 			if (!open) toggle();
-			// A clipped (overflow-hidden) input still focuses — the sidebar's
-			// slide-in doesn't gate the keystroke.
-			requestAnimationFrame(() => { if (isInteractionScopeEligible(searchRef.current, interactions)) searchRef.current?.focus(); });
+			setSearchRequested(true);
 		};
 		window.addEventListener("lh:kbd-sessions-search", onFocusSearch);
 		return () => window.removeEventListener("lh:kbd-sessions-search", onFocusSearch);
 	}, [open, toggle, interactions]);
+	useEffect(() => {
+		if (!open || !searchRequested) return;
+		setSearchRequested(false);
+		if (isInteractionScopeEligible(searchRef.current, interactions)) searchRef.current?.focus();
+	}, [open, searchRequested, interactions]);
 
 	// Keep the kbd-selected row in view.
 	const kbdId = kbdIndex === null ? null : shown?.[kbdIndex]?.id ?? null;
@@ -783,6 +818,7 @@ function SessionsSidebar() {
 							kbdSelected={kbdId === c.id}
 							onOpen={() => {
 								setKbdIndex(null);
+								if (drawer) toggle();
 								router.push(`/chat/${c.id}`);
 							}}
 							onContextMenu={(e) => openContext(e, c)}
@@ -830,8 +866,15 @@ function SessionsSidebar() {
 
 	return (
 		<aside
+			onKeyDown={event=>{
+				if (!drawer || event.key !== "Escape" || event.defaultPrevented || !interactions.isElementEligible(event.target as HTMLElement)) return;
+				interactions.claimEscape(event);
+				event.stopPropagation();
+				toggle();
+			}}
 			className={cn("sidebar-motion shrink-0 overflow-hidden duration-200", open ? "w-72" : "w-0")}
 			aria-hidden={!open}
+			inert={!open}
 		>
 			<div className="flex h-full w-72 flex-col border-r bg-background">
 				{/* LH wordmark — the owner's header; close toggle sits at the edge.
@@ -857,9 +900,11 @@ function SessionsSidebar() {
 						<Link
 							href="/"
 							aria-label="Home"
+							onClick={drawer ? toggle : undefined}
 							className="lh-no-drag flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50"
 						>
-							<LhMark className="size-6" />
+							<Image src="/chimplearn.png" width={34} height={34} unoptimized alt="Chimplearn" />
+							<span className="cl-brand-name" aria-hidden="true">chimplearn</span>
 						</Link>
 					</Hint>
 					<Hint label="Close sidebar" action="toggle-sidebar">
@@ -867,6 +912,7 @@ function SessionsSidebar() {
 							variant="ghost"
 							size="icon"
 							aria-label="Close sidebar"
+							ref={closeButton}
 							onClick={toggle}
 							className="lh-no-drag"
 						>
@@ -892,7 +938,7 @@ function SessionsSidebar() {
 						type="button"
 						data-testid="new-session-practice"
 						title="Practice"
-						onClick={() => router.push("/chat/new?mode=practice")}
+						onClick={() => { if (drawer) toggle(); router.push("/chat/new?mode=practice"); }}
 						className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 					>
 						<DumbbellIcon className="size-3 shrink-0" />
@@ -950,6 +996,7 @@ function SessionsSidebar() {
 									const target = shown![kbdIndex !== null && kbdIndex < n ? kbdIndex : 0];
 									if (!target) return;
 									e.preventDefault();
+									if (drawer) toggle();
 									router.push(`/chat/${target.id}`);
 									setKbdIndex(null);
 									e.currentTarget.blur();
@@ -991,6 +1038,7 @@ function SessionsSidebar() {
 							key={f}
 							type="button"
 							data-testid={`kind-filter-${f}`}
+								aria-pressed={kindFilter === f}
 							onClick={() => setFilter(f)}
 							className={cn(
 								"flex-1 rounded-sm px-2 py-1 text-[11px] uppercase tracking-wider transition-colors",
@@ -1027,11 +1075,16 @@ function SessionsSidebar() {
 							{renderTree(tree ?? [], 0)}
 						</div>
 					)}
-					{rows === null ? (
+					{listFailed ? (
+						<div role="status" className="px-4 py-3 text-xs text-muted-foreground">
+							{chats?.length ? "Couldn’t refresh sessions." : "Couldn’t load sessions."}{" "}
+							<button type="button" className="underline" data-testid="retry-sessions" onClick={()=>void refresh()}>Retry</button>
+						</div>
+					) : rows === null ? (
 						<div className="px-4 py-4 text-xs text-muted-foreground">Loading…</div>
 					) : rows.length === 0 && (
 						<div className="px-4 py-4 text-xs text-muted-foreground">
-							{query.trim() ? "No sessions match." : "No sessions yet."}
+							{query.trim() || kindFilter !== "all" ? "No sessions match." : "No sessions yet."}
 						</div>
 					)}
 					{/* Empty space below the list: drop here to move out of all folders. */}
@@ -1209,6 +1262,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 		<HostRouteLifetimeProvider pathname={pathname}>
 		<HostContentRootContext.Provider value={contentRoot}>
 			<InteractionLayersProvider><SettingsDialogProvider>
+				<StudyRoom path={pathname}>
 				<SessionsSidebar />
 				<FilePathDropZone className="relative isolate min-w-0 flex-1" onContentRoot={setContentRoot}>{children}</FilePathDropZone>
 				{/* The single document-level keydown listener (keyboard wave A) —
@@ -1217,6 +1271,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 				<KeyboardShortcuts />
 				<PluginWidgets />
 				<StartupMessage />
+				</StudyRoom>
 			</SettingsDialogProvider></InteractionLayersProvider>
 		</HostContentRootContext.Provider>
 		</HostRouteLifetimeProvider>

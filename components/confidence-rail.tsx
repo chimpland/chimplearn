@@ -35,9 +35,16 @@ export const CONFIDENCE_COLORS: readonly string[] = [
  *  rgba(230,230,230,.35) was the dark foreground's value). */
 const RAIL_TICK = "color-mix(in oklab, var(--foreground) 35%, transparent)";
 
-/** The rail's paint for a stop value (0–100). */
+// Spoken percentages can fall between ticks. Only snap the paint color,
+// keeping the fill, thumb and recorded probability at the exact value.
+export function nearestConfidenceIndex(value: number) {
+	return CONFIDENCE_STOPS.reduce((best, stop, index) =>
+		Math.abs(stop - value) < Math.abs(CONFIDENCE_STOPS[best]! - value) ? index : best, 0);
+}
+
+/** The rail's paint for a value from 0 to 100. */
 export function confidenceRailStyle(value: number): CSSProperties {
-	const color = CONFIDENCE_COLORS[CONFIDENCE_STOPS.indexOf(value)] ?? CONFIDENCE_COLORS[2]!;
+	const color = CONFIDENCE_COLORS[nearestConfidenceIndex(value)]!;
 	return {
 		backgroundColor: "var(--background)",
 		backgroundImage: [
@@ -58,7 +65,7 @@ export const QC_CONFIDENCE_LABEL = "shrink-0 text-xs font-medium uppercase track
 export const QC_CONFIDENCE_TRACK = "relative h-4 min-w-0 flex-1";
 // The 12px flex gap plus the 8px rail inset balance label and value.
 // The slot fits "100%" exactly, with shorter values centered in it.
-export const QC_CONFIDENCE_VALUE = "w-[4ch] shrink-0 text-center font-mono text-sm tabular-nums";
+export const QC_CONFIDENCE_VALUE = "lh-confidence-value w-[4ch] shrink-0 text-center font-ui text-sm tabular-nums";
 
 function nearestConfidenceStop(value: number): number {
 	let best = 0;
@@ -85,7 +92,7 @@ export function ConfidenceControl({ label, ariaLabel, title, value, disabled, on
 			<input type="range" min={0} max={100} step={1} value={value} disabled={disabled}
 				aria-label={ariaLabel ?? label} aria-valuetext={`${value} percent`} title={title} data-testid="confidence-slider"
 				onChange={event => onChange(nearestConfidenceStop(Number(event.target.value)))} onKeyDown={onKeyDown}
-				style={{ color: CONFIDENCE_COLORS[CONFIDENCE_STOPS.indexOf(value)] }}
+				style={{ color: CONFIDENCE_COLORS[nearestConfidenceIndex(value)] }}
 				className={cn(
 					"absolute inset-0 h-4 w-full cursor-pointer appearance-none bg-transparent outline-none",
 					"[&::-webkit-slider-runnable-track]:h-4 [&::-webkit-slider-runnable-track]:bg-transparent",
@@ -103,7 +110,7 @@ export function ConfidenceControl({ label, ariaLabel, title, value, disabled, on
 export function ConfidenceReadout({ value, className, ...props }: HTMLAttributes<HTMLDivElement> & { value: number }) {
 	return <div {...props} className={cn("flex items-center gap-3", className)}>
 		<ConfidenceRail value={value} className="min-w-0 flex-1" />
-		<span className="w-[4ch] shrink-0 text-center font-mono text-sm tabular-nums text-muted-foreground">{value}%</span>
+		<span className={cn(QC_CONFIDENCE_VALUE, "text-muted-foreground")}>{value}%</span>
 	</div>;
 }
 
