@@ -25,6 +25,15 @@ it("native boot projection stays identical to every core preset and its color vo
 	}
 });
 
+it("only the Chimplearn shell defaults to Chimpland and explicit themes always win", () => {
+	assert.deepEqual(readAppearance(data, true), { mode: "dark", background: "#000000" });
+	assert.deepEqual(readAppearance(data, false), { mode: "dark", background: "#141414" });
+	record({ theme: "chimpland-paper" });
+	assert.deepEqual(readAppearance(data, true), { mode: "light", background: "#f6f1e7" });
+	record({ theme: "default" });
+	assert.deepEqual(readAppearance(data, true), { mode: "dark", background: "#141414" });
+});
+
 it("selected custom files resolve before a renderer; missing or malformed files match core fallback", () => {
 	const custom = { ...BUILTIN_THEMES.find(t => t.id === "rose-pine-dawn")!, name: "Custom Paper" };
 	for (const raw of [custom, { ...custom, colors: { ...custom.colors, error: "bad" } }, { ...custom, mode: "system" }, { ...custom, name: "!!!" }, null]) {

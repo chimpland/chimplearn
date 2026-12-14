@@ -119,7 +119,7 @@ export function AntigravityInstallationStatus() {
 				<span role="status" className="text-xs text-muted-foreground">{busy ? "Checking…" : antigravityStatusLabel(status)}</span>
 				<Button type="button" size="xs" variant="outline" className="cursor-pointer disabled:cursor-not-allowed" disabled={busy} onClick={() => void refresh()} data-testid="antigravity-check-again">Check again</Button>
 			</div>
-			<p className="text-xs leading-relaxed text-muted-foreground"><strong className="font-medium">Install and sign in to Antigravity CLI (`agy`) in your terminal, then select an Antigravity model here.</strong> LearnHarness launches `agy acp` on demand—no background server required.</p>
+			<p className="text-xs leading-relaxed text-muted-foreground"><strong className="font-medium">Install and sign in to Antigravity CLI (`agy`) in your terminal, then select an Antigravity model here.</strong> Chimplearn launches `agy acp` on demand—no background server required.</p>
 			<p className="text-xs leading-relaxed text-muted-foreground">Checks installation/version only—not authentication, model access, or quota. Antigravity controls billing. Requires v{ANTIGRAVITY_MINIMUM_VERSION}+. <a href="https://antigravity.google/docs/getting-started" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">Setup ↗</a></p>
 		</>}
 	</div>;

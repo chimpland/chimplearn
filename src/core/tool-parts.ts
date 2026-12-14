@@ -91,7 +91,8 @@ export function parseQuizInput(input: unknown): QuizToolInput | undefined {
 	const healedInput = healEncodedArguments(input, quizDisplayInputSchema);
 	const cleaned = boundaryParse<QuizToolInput>(quizDisplayInputSchema, healedInput);
 	if (!cleaned) return undefined;
-	if (quizInputProblems(cleaned).length > 0) return undefined;
+	// New authoring checks must not hide a previously stored question.
+	if (quizInputProblems(cleaned, "display").length > 0) return undefined;
 	return cleaned;
 }
 
@@ -117,7 +118,7 @@ export function parseAskInput(input: unknown): AskToolInput | undefined {
 export function parseExplainInput(input: unknown): ExplainToolInput | undefined {
 	const cleaned = boundaryParse<ExplainToolInput>(explainDisplayInputSchema, healEncodedArguments(input, explainDisplayInputSchema));
 	if (!cleaned) return undefined;
-	if (explainInputProblems(cleaned).length > 0) return undefined;
+	if (explainInputProblems(cleaned, "display").length > 0) return undefined;
 	return cleaned;
 }
 

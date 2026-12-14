@@ -7,7 +7,7 @@
  * following frames).
  */
 
-const SCROLLER = "[data-dock-scroll-area], [data-dock-viewport]";
+const SCROLLER = "[data-dock-scroll-area], [data-dock-viewport], [data-answer-prompt], [data-question-options], [data-answer-editor]";
 
 /** The visible box of a scroller's content (inside borders and bars). */
 function view(scroller: HTMLElement) {
@@ -79,13 +79,13 @@ function firstVisible(section: HTMLElement, top: number, bottom: number): Range 
 	while ((node = walker.nextNode())) {
 		if (node.nodeType === 1) {
 			const el = node as Element;
-			if (!el.matches("img, svg, canvas, .katex")) continue;
+			if (!el.matches("img, svg, canvas, .katex") || el.closest("[data-prompt-title]")) continue;
 			const r = el.getBoundingClientRect();
 			if (r.height > 0 && r.bottom > top && r.top < bottom) return el;
 			continue;
 		}
 		const text = node as Text;
-		if (!text.data.trim() || text.parentElement?.closest('[aria-hidden="true"], .katex-mathml')) continue;
+		if (!text.data.trim() || text.parentElement?.closest('[aria-hidden="true"], .katex-mathml, [data-prompt-title]')) continue;
 		range.selectNodeContents(text);
 		const box = range.getBoundingClientRect();
 		if (!box.height || box.bottom <= top || box.top >= bottom) continue;
@@ -134,7 +134,9 @@ export function captureReadingPosition(question: HTMLElement, options: HTMLEleme
 			...(options && row ? [{ section: options, target: row, edge: "top" as const, inset: 0 }] : []),
 		];
 	}
-	const target = firstVisible(question, top, bottom);
+	const title = question.querySelector<HTMLElement>("[data-prompt-title]");
+	const belowTitle = title?.getBoundingClientRect().bottom ?? top;
+	const target = firstVisible(question, Math.max(top, belowTitle), bottom);
 	if (!target) return [];
 	return [{ section: question, target, edge: "top", inset: target.getBoundingClientRect().top - top }];
 }
@@ -163,7 +165,7 @@ export function trackReadingPosition(question: HTMLElement, options: () => HTMLE
 	const observer = new ResizeObserver(() => { lastWidth = width(); });
 	observer.observe(question);
 	const onScroll = (event: Event) => {
-		if (event.target !== viewport && event.target !== question.closest(SCROLLER)) return;
+		if (event.target !== viewport && event.target !== scrollingAncestor(question)) return;
 		if (width() !== lastWidth) return;
 		save(captureReadingPosition(question, options(), true));
 	};
@@ -192,7 +194,7 @@ export function holdAcrossSwitch(root: HTMLElement, apply: () => void, { maxMs =
 	const signature = () => {
 		const w = root.getBoundingClientRect().width;
 		let sig = `${w}`;
-		const areas = [...root.querySelectorAll<HTMLElement>("[data-dock-scroll-area]")];
+		const areas = [...root.querySelectorAll<HTMLElement>(SCROLLER)];
 		const viewport = root.closest<HTMLElement>("[data-dock-viewport]");
 		if (viewport) areas.push(viewport);
 		for (const a of areas) sig += `|${a.clientWidth}x${a.clientHeight}:${a.scrollHeight}`;

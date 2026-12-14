@@ -1,0 +1,113 @@
+/* Only the tutor transcript changes measure. The answer dock keeps the
+   full working area and Appearance can set a narrower column. */
+[data-reading-view] .lh-transcript-column {
+	max-width: min(calc(var(--lh-transcript-max, 999rem) + 1rem), calc(45 * var(--lh-prose-size) + 3rem));
+}
+[data-session-surface] > div:first-child > header {
+	gap: clamp(.4rem, .8vw, .8rem);
+}
+[data-session-surface] [data-plugin-chrome-title] {
+	font-size: clamp(1.18rem, 1rem + 1vw, 1.65rem);
+	line-height: 1.25;
+}
+.lesson-reading-switch {
+	color: var(--muted-foreground); cursor: pointer; flex: none;
+	width: 2rem; height: 2rem; display: grid; place-items: center; border-radius: .55rem;
+}
+.lesson-reading-switch:is(:hover, [aria-pressed="true"]) {
+	color: var(--foreground); background-color: var(--accent);
+}
+.lesson-reading-switch:focus-visible, .lesson-outline button:focus-visible {
+	outline: 2px solid var(--lh-accent); outline-offset: -2px;
+}
+.lesson-outline {
+	position: absolute; right: .9rem; top: 2rem; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+	font: 400 .825rem/1.48 var(--font-prose);
+}
+.lesson-outline h2 {
+	font: 500 1.15rem/1.3 var(--font-title); letter-spacing: -.022em;
+	margin: .25rem 0 .75rem .85rem; color: var(--foreground);
+}
+.lesson-outline button {
+	display: flex; align-items: baseline; gap: .7rem; width: 100%; text-align: left;
+	color: var(--muted-foreground); border-left: 1px solid var(--border); cursor: pointer;
+	padding: .55rem .8rem; overflow-wrap: anywhere;
+}
+.lesson-outline button > :first-child { flex: none; font: 500 .7rem var(--font-ui); font-variant-numeric: tabular-nums; }
+.lesson-outline button > :last-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.lesson-outline button:hover { color: var(--foreground); background: var(--accent); }
+.lesson-outline button[aria-current] {
+	background: color-mix(in srgb, var(--lh-accent) 9%, transparent);
+	border-color: var(--lh-accent); box-shadow: inset 1px 0 0 var(--lh-accent);
+	color: var(--foreground); font-weight: 500; border-radius: 0 .55rem .55rem 0;
+}
+.lesson-outline [aria-current] > :first-child { color: var(--lh-ink-strong); }
+
+/* Typeset only teaching passages. Quiz labels, answers, code examples,
+   charts, and notes keep their own hierarchy and selectable text. */
+[data-reading-view] .lh-source-passage > .lh-prose {
+	line-height: max(1.65, var(--lh-prose-leading));
+	overflow-wrap: anywhere;
+	& :where(h1, h2, h3, h4) {
+		line-height: 1.22; text-wrap: balance; margin-block: 1.35em .56em;
+		letter-spacing: -.024em;
+	}
+	& > :first-child { margin-top: 0; }
+	& h1 { font-size: 1.96em; }
+	& h2 { font-size: 1.62em; }
+	& h3 { font-size: 1.28em; }
+	& h4 { font-size: 1.12em; }
+	& p { text-wrap: pretty; }
+	& > p + p { margin-top: .9em; }
+	& > :is(ol, ul) { padding-left: 1.4em; list-style-position: outside; }
+	& li::marker { color: var(--lh-ink-strong); font-weight: 600; }
+	& li + li { margin-top: .38em; }
+	& [data-testid="md-callout"] {
+		border: 0; border-inline-start: 3px solid var(--lh-accent);
+		background: color-mix(in srgb, var(--lh-accent) 8%, var(--background));
+		padding: .9em 1.15em; margin-block: 1.35em; border-radius: .15rem .85rem .85rem .15rem;
+		width: 100%; color: var(--foreground);
+	}
+	& [data-streamdown="table"] {
+		line-height: 1.5; border: 0; width: 100%; font-variant-numeric: tabular-nums;
+	}
+	& [data-streamdown="table"] :is(th, td) {
+		padding: .68em .9em; vertical-align: top; overflow-wrap: normal;
+		border-inline: 0;
+	}
+	& [data-streamdown="table"] th {
+		font-weight: 600; background-color: color-mix(in srgb, var(--lh-accent) 8%, var(--background));
+	}
+	& [data-streamdown="table"] th:last-child { padding-inline-end: 2.35rem; }
+	& [data-streamdown="table"] tr:hover td {
+		background-color: color-mix(in srgb, var(--lh-accent) 4%, var(--background));
+	}
+	& [data-testid="md-math"] { margin-block: 1.35em; }
+}
+html:is([data-lh-theme="chimpland"], [data-lh-theme="chimpland-paper"]) {
+	.lesson-reading-switch[aria-pressed="true"] { color: var(--lh-accent); background: var(--cl-tint); }
+	.lesson-outline h2 { font: 400 1.85rem/1.1 var(--cl-hand); color: var(--lh-accent); }
+	.lesson-outline button[aria-current] > :first-child { color: var(--lh-accent); }
+}
+@media (max-width: 620px) {
+	[data-session-surface] .lh-transcript-column { padding-inline: 1rem; }
+	[data-session-surface] [data-plugin-chrome-title] { font-size: 1.15rem; }
+	[data-reading-view] .lh-source-passage > .lh-prose :is(h1, h2) { font-size: 1.4em; }
+}
+
+/* Put the saved explanation close to a missed check, including while the
+   tutor is still composing the next reply. */
+[data-testid="tucked-explanation"][data-missed-check] {
+	display: flex; flex-direction: column; align-items: flex-start; margin-top: .85rem;
+}
+[data-missed-check] > button { order: 1; padding: .45rem .15rem; font: 500 .8rem/1.4 var(--font-ui); color: var(--muted-foreground); }
+[data-missed-check] > button:focus-visible { outline: 2px solid var(--lh-accent); outline-offset: 2px; }
+[data-missed-check] > div {
+	overflow-wrap: anywhere; width: 100%; min-width: 0; padding: .78rem .95rem; margin: 0;
+	background: color-mix(in srgb,var(--lh-accent) 7%,var(--background));
+	color: var(--foreground); border-inline-start: 3px solid var(--lh-accent);
+	border-radius: 0 .75rem .75rem 0; font-size: var(--lh-prose-size); line-height: 1.6;
+}
+[data-missed-check] > div > span:first-child {
+	display: block; font: 600 .82rem/1.45 var(--font-ui); color: var(--lh-accent); margin-bottom: .22rem;
+}

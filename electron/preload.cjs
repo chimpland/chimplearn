@@ -35,6 +35,25 @@
  */
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
+if (process.argv?.includes("--lh-voice") && process.isMainFrame) {
+	contextBridge.exposeInMainWorld("lhVoice", {
+		tutorial: action => ipcRenderer.invoke("lh:tutorial", action),
+		cancelPage: () => ipcRenderer.invoke("lh:study:cancel"),
+		readPage: bytes => ipcRenderer.invoke("lh:study:page", bytes),
+		studyProgress: update => ipcRenderer.invoke("lh:study:progress", update),
+		values: (scope, rows) => ipcRenderer.invoke("lh:voice:values", scope, rows),
+		start: (id, language) => ipcRenderer.send("lh:voice", id, "start", language),
+		audio: (id, samples) => ipcRenderer.send("lh:voice", id, "audio", samples),
+		finish: id => ipcRenderer.send("lh:voice", id, "finish"),
+		cancel: id => ipcRenderer.send("lh:voice", id, "cancel"),
+		listen: cb => {
+			const listener = (_event, id, payload) => cb(id, payload);
+			ipcRenderer.on("lh:voice:result", listener);
+			return () => ipcRenderer.removeListener("lh:voice:result", listener);
+		},
+	});
+}
+
 let openSettingsListener = null;
 let pendingOpenSettings = null;
 ipcRenderer.on("lh:open-settings", (_event, section) => {

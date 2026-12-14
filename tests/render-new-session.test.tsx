@@ -118,8 +118,11 @@ describe("DraftShell — the sessionless surface", () => {
 		assert.ok(html.includes('data-testid="stats-model"'));
 		// No CTA by default: a configured surface stays quiet.
 		assert.ok(!html.includes('data-testid="setup-cta"'));
-		// The same empty state a fresh chat shows.
-		assert.ok(html.includes("The teacher will open by probing what you already know."));
+		// A new lesson invites a topic without promising a specific first turn.
+		assert.ok(html.includes("Tell the tutor what you want to learn."));
+		assert.ok(html.includes("What do you want to learn?"));
+		assert.ok(!html.includes("The teacher will open by probing what you already know."));
+		assert.ok(html.indexOf('data-testid="composer"') < html.indexOf('data-testid="stats-model"'));
 		// The pointer-events pattern (953b22b): the wrapper stays inert…
 		assert.ok(html.includes("pointer-events-none"));
 		// …and the blob re-enables it.

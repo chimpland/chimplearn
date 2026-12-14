@@ -29,6 +29,13 @@ import { setupStage } from "../components/setup-dialog.tsx";
 const mocha = BUILTIN_THEMES.find((t) => t.id === "catppuccin-mocha")!;
 
 describe("resolveAppearance — delta over factory", () => {
+	it("reports the active typeface to layout measurements when switching themes", () => {
+		assert.equal(resolveAppearance(undefined, "chimpland").fontFamily, "Lexend Deca");
+		assert.equal(resolveAppearance({ theme: "chimpland-paper" }).fontFamily, "Lexend Deca");
+		assert.equal(resolveAppearance({ theme: "default" }, "chimpland").fontFamily, null);
+		assert.equal(resolveAppearance({ fontFamily: "Georgia" }, "chimpland").fontFamily, "Georgia");
+	});
+
 	it("absent everything = the factory view", () => {
 		const a = resolveAppearance(undefined);
 		assert.equal(a.theme, "default");
@@ -465,9 +472,13 @@ describe("composeQuizMechanics (the segmented control's write)", () => {
 		const before: AgentSettings = { tools: { research: false }, prompts: { teacher: true } } as AgentSettings;
 		const free = composeQuizMechanics(before, "free");
 		assert.equal(free.tools?.explain, true);
-		const choice = composeQuizMechanics(before, "choice");
+		const mixed = composeQuizMechanics(free, "mixed");
+		assert.equal(mixed.tools?.mixedQuestions, true);
+		assert.equal(mixed.tools?.explain, false);
+		const choice = composeQuizMechanics(mixed, "choice");
+		assert.equal(choice.tools?.mixedQuestions, false);
 		assert.equal(choice.tools?.explain, false);
-		for (const after of [free, choice]) {
+		for (const after of [free, mixed, choice]) {
 			assert.equal(after.tools?.research, false, "the research toggle carries verbatim");
 			assert.deepEqual(after.prompts, before.prompts, "the prompts map carries verbatim");
 		}

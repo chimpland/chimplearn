@@ -85,6 +85,18 @@ describe("blocks start at their Start expanded setting", () => {
 		}
 	});
 
+	it("a missed check shows the saved reasoning unless explicitly collapsed, without opening predictions or probes", () => {
+		const explanation="Momentum points east but its change points west.";
+		const missed:QuestionAnswerData = {...quizAnswer(explanation), correct:false, tool:"quiz", questionType:"check"};
+		const visible = (answer:QuestionAnswerData, setting?:ExpandByDefault)=>ssr(setting,<AnsweredCard answer={answer}/>).includes(explanation);
+		assert.ok(visible(missed));
+		assert.ok(visible({...missed,dontKnow:true,answers:[]}));
+		assert.equal(visible(missed,{why:false}),false);
+		assert.equal(visible({...missed,questionType:"predict"}),false);
+		assert.equal(visible({...missed,tool:"probe"}),false);
+		assert.equal(visible({...missed,correct:true}),false);
+	});
+
 	it("agent thinking: factory collapsed, open when the setting says so", () => {
 		for (const [setting, open] of [[undefined, false], [{ agentThinking: false }, false], [{ agentThinking: true }, true]] as const) {
 			const html = ssr(setting, <Reasoning><ReasoningTrigger /><ReasoningContent>The agent weighs it.</ReasoningContent></Reasoning>);

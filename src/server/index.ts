@@ -67,3 +67,13 @@ export { antigravityInstallationResponse } from "./antigravity.ts";
 // No import side effects; the boot sync lives in stores.ts.
 export * from "./custom-provider.ts";
 export { customProviderGet, customProviderMutation } from "./custom-provider-http.ts";
+export {
+	handleVoiceEditRequest,
+	createVoiceEditHandler,
+	VOICE_EDIT_HEADER,
+	type VoiceEditDeps,
+	type VoiceEditRequest,
+	type VoiceEditResponse,
+} from "./voice-edit.ts";
+
+export { handleStudyGuide, recentCards } from "./study.ts";

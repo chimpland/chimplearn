@@ -9,9 +9,14 @@ const headers = { "Cache-Control": "no-store" };
  * model's supported thinking levels. Reads bundled and locally saved
  * metadata; the existing connection catalogs still refresh independently.
  */
-export async function GET() {
-	await refreshConnectionCatalog();
-	return Response.json(modelCatalog(), { headers });
+export async function GET(request?: Request) {
+	const idle = process.env.LH_CHIMPLEARN === "1" && request?.headers.get("x-learnharness-discover-models") !== "1";
+	await refreshConnectionCatalog(undefined, idle ? "local" : "discover");
+	const catalog = modelCatalog();
+	if (idle && catalog.providers.some(p=>p.id === "chatgpt" && p.keyPresent) && !catalog.models.some(m=>m.provider === "chatgpt")) {
+		return Response.json({ ...catalog, chatGPTDiscoveryDeferred: true }, { headers });
+	}
+	return Response.json(catalog, { headers });
 }
 
 /** Only this explicit action may contact pi.dev. The API Proxy guards it. */

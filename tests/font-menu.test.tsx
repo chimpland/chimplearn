@@ -26,6 +26,13 @@ describe("fontMenuResults — the DEFAULT row is a candidate, never a ghost pick
 		assert.deepEqual(fontMenuResults("", families), [null, "Arial", "CMU Serif", "Georgia", "Helvetica Neue", "Menlo"]);
 	});
 
+	it("Chimpland offers Lexend Deca by default while keeping the classic reading font selectable", () => {
+		const fonts = ["Reenie Beanie", "Source Sans 3"];
+		assert.deepEqual(fontMenuResults("lexend", fonts, "Lexend Deca"), [null]);
+		assert.deepEqual(fontMenuResults("source", fonts, "Lexend Deca"), ["Source Sans 3"]);
+		assert.equal(customFamilyFor("Lexend Deca", fonts, "Lexend Deca"), null);
+	});
+
 	it("the default row matches its own identity (source/sans/default), not everything", () => {
 		assert.deepEqual(fontMenuResults("georgia", families), ["Georgia"]);
 		assert.deepEqual(fontMenuResults("menlo", families), ["Menlo"]);
@@ -76,6 +83,7 @@ describe("FontMenuList (thin SSR)", () => {
 		assert.ok(html.includes('data-testid="font-option-default"'), "the default row");
 		assert.ok(html.includes("default</span>"), "the default row carries its mark");
 		assert.ok(html.includes('data-testid="font-option-Georgia"'), "a family row");
+		assert.match(html, /font-family:&quot;Georgia&quot;[^>]+>Aa<\/span>/, "the sample previews the family beside its readable name");
 		assert.ok(html.includes('data-testid="font-option-Menlo"'), "another family row");
 		assert.ok(html.includes('data-testid="font-search"'), "the search field");
 		// ONE field (owner ask 2026-09-26: "why two?") — the custom-family

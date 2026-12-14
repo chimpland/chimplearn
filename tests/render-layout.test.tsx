@@ -27,13 +27,42 @@ after(() => fs.rmSync(TMP_DATA, { recursive: true, force: true }));
 function html(): string {
 	const { theme, vars } = readThemeBoot();
 	return renderToStaticMarkup(
-		<html className={theme.mode} style={vars as React.CSSProperties}>
+		<html className={theme.mode} data-lh-theme={theme.id} style={vars as React.CSSProperties}>
 			<body />
 		</html>,
 	);
 }
 
 describe("first paint follows the theme", () => {
+	it("renders the chosen reading font, size and title preference before hydration", () => {
+		writeSettingsRecord({ version: 1, appearance: {
+			theme: "chimpland-paper", fontFamily: "CMU Serif", proseFontSize: 18, sessionNameSerif: false,
+		} });
+		const { vars } = readThemeBoot();
+		assert.match(vars["--font-prose"]!, /var\(--cl-serif\)/);
+		assert.equal(vars["--lh-prose-size"], "18px");
+		assert.equal(vars["--font-title"], "var(--font-prose)");
+	});
+
+	it("the Chimplearn build starts in Chimpland and respects saved themes and colors", () => {
+		const previous = process.env.LH_CHIMPLEARN;
+		try {
+			process.env.LH_CHIMPLEARN = "1";
+			writeSettingsRecord({ version: 1 });
+			assert.equal(readThemeBoot().defaultTheme, "chimpland");
+			assert.match(html(), /class="dark" data-lh-theme="chimpland"/);
+			assert.match(html(), /--background:#000000/);
+			writeSettingsRecord({ version: 1, appearance: { theme: "chimpland-paper", background: "#eeeedd" } });
+			assert.match(html(), /class="light" data-lh-theme="chimpland-paper"/);
+			assert.match(html(), /--background:#eeeedd/);
+			writeSettingsRecord({ version: 1, appearance: { theme: "default" } });
+			assert.match(html(), /data-lh-theme="default"/);
+		} finally {
+			if (previous === undefined) delete process.env.LH_CHIMPLEARN;
+			else process.env.LH_CHIMPLEARN = previous;
+		}
+	});
+
 	it("Rosé Pine Dawn renders light with its colors on <html>", () => {
 		writeSettingsRecord({ version: 1, appearance: { theme: "rose-pine-dawn" } });
 		const out = html();

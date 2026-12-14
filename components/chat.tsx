@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useChatSession } from "@/components/session";
 import { usePlugins } from "./plugins";
@@ -35,6 +35,8 @@ import { AnsweredCard } from "@/components/answered-card";
 import { MalformedQuestion } from "@/components/malformed-question";
 import { SubagentSteerCard } from "@/components/artifacts/steer-card";
 import { ChatSessionComposer } from "@/components/composer";
+import { VoiceContext, VoiceSession } from "./voice-session";
+import { LessonOutline, ReadingSwitch, useLessonReader } from "./lesson-reader";
 import { useEnterSubmits } from "@/components/enter-submits";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { dockStateKey } from "@/components/dock-state-key";
@@ -42,7 +44,7 @@ import { clearOpeningPrompt, readOpeningPromptEntry, stashOpeningPrompt, OPENING
 import { forwardDockWheel, useDockHeight } from "@/components/dock-height";
 import { createDockMorph, createDockWidthMorph } from "@/components/dock-morph";
 import { useAppearance } from "@/components/settings/appearance";
-import { dockContainerMax, layoutFontKey, questionCardGeometry, rootRem, type QuestionLayout } from "@/components/question-layout";
+import { answerDockWidth, answerWorkspaceWidth, dockContainerMax, layoutFontKey, questionCardGeometry, rootRem, type QuestionLayout } from "@/components/question-layout";
 import { QueuedSteersBody, type QueuedSteerLine } from "@/components/queued-steers";
 import { DictationBar, finishDictation, joinDictation, useDictation, type Dictation } from "@/components/dictation";
 import { useFieldCycle } from "@/components/field-cycle";
@@ -649,7 +651,7 @@ export function Chat({
 	const [readingThinkingSeed, setReadingThinkingSeed] = useState({ questionId: null as string | null, value: "", revision: 0 });
 	const readingThinkingRef = useRef("");
 
-	const { expandByDefault } = useAppearance().appearance;
+	const { expandByDefault, transcriptMaxWidth } = useAppearance().appearance;
 	useEffect(() => {
 		const unsubscribes = DISCLOSURE_KINDS.map((kind) => {
 			const event = kbdEventForChat(DISCLOSURES[kind].action);
@@ -762,11 +764,11 @@ export function Chat({
 		if (!surfaceTarget || !activeProblem || activeProblem.pluginProblem || !occurrence) return;
 		return { type: "thinking", sessionId: chatId, sessionKind: kind === "practice" ? "practice" : "teaching", surfaceTarget, channels: ["content"], problem: { occurrence, statement: (activeProblem.input as { statement: string }).statement } };
 	};
-	const prepareThinking: PrepareThinkingSubmission = (capture, clear) => {
+	const prepareThinking: PrepareThinkingSubmission = (capture, clear, isCurrent) => {
 		const target = thinkingTarget();
 		if (!target || busyRef.current || compacting) return;
 		let captured = "";
-		void runSubmission(target, () => ({ type: "thinking", content: { text: captured = capture(), images: [] } }), () => !busyRef.current && JSON.stringify(activeProblemOccurrenceOf(submissionLive.current.nativeMessages)) === JSON.stringify(target.problem.occurrence), async (prepared, attempt) => {
+		void runSubmission(target, () => ({ type: "thinking", content: { text: captured = capture(), images: [] } }), () => isCurrent?.() !== false && !busyRef.current && JSON.stringify(activeProblemOccurrenceOf(submissionLive.current.nativeMessages)) === JSON.stringify(target.problem.occurrence), async (prepared, attempt) => {
 			if (prepared.type !== "thinking") return false;
 			if (!prepared.content.text.trim() && !prepared.content.images.length) throw new Error("Thinking text or images are required. Your input has been kept.");
 			attempt.deliver();
@@ -983,6 +985,7 @@ export function Chat({
 	// composer, then its comment popover. The transcript's scroll element
 	// arrives late (StickToBottom attaches it), so it is reported up.
 	const [transcriptElement, setTranscriptElement] = useState<HTMLElement | null>(null);
+	const reader = useLessonReader(chatId, transcriptMaxWidth, transcriptElement, scrollContextRef);
 	const [citationEdit, setCitationEdit] = useState<CitationEditTarget | null>(null);
 	const lastCiteInputRef = useRef<HTMLElement | null>(null);
 	const citeInput = useCallback(() => {
@@ -1640,7 +1643,7 @@ export function Chat({
 		    dock overlays the column bottom (outside the scroller); a spacer in
 		    the transcript reserves its height. data-session-surface scopes the
 		    session's reading rules (no-wrap inline code/math, globals.css). */}
-		<div data-session-surface="" className="flex h-dvh">
+		<div data-session-surface="" data-reading-view={reader.reading || undefined} className="flex h-dvh">
 			<div className="flex min-w-0 flex-1 flex-col">
 				{/* The top bar is its own block (owner, top-fade round 4): in flow
 				    above the scroller on the plain page background — no gradient. Its
@@ -1723,6 +1726,7 @@ export function Chat({
 					{/* The plan chip (owner, plan-placement round): session-level
 					    structure beside the phase chip — access to the full-DAG popup
 					    at every width; the marginalia is the wide-screen glance view. */}
+					<ReadingSwitch reading={reader.reading} toggle={reader.toggle}/>
 					{planTree && (
 						<Hint label={planOpen ? "Close the plan" : "Open the full plan"} side="bottom">
 							<button
@@ -1781,7 +1785,7 @@ export function Chat({
 							{messages.length === 0 && !busy && (
 								<ConversationEmptyState
 									title="New session"
-									description="The teacher will open by probing what you already know."
+									description="Tell the tutor what you want to learn."
 								/>
 							)}
 
@@ -2062,6 +2066,10 @@ export function Chat({
 				    anchored to the dock block's top edge, so it rides every
 				    height morph (typing, a question growing the band, the
 				    fold) and NEVER overlaps the composer. */}
+				{reader.reading && <LessonOutline viewport={transcriptElement} context={scrollContextRef} bottom={dockReserve}/>}
+				<VoiceSession recorder={dictation} chatId={chatId} navigateLesson={reader.navigate}
+					targetKey={pendingQuestionId ?? activeProblem?.toolCallId}
+					waiting={busy || submissionRunner.occupied || compacting || !hasConfirmedConversation || pluginOwnsDock || !!error}>
 				<DockOverlay
 					viewReader={inputViewReader}
 					viewTargets={surfaceTarget ? { text: textTarget()!, answer: builtinTarget, thinking: thinkingTarget(), pluginQuestion: pluginQuestionTarget(), pluginProblem: pluginProblemTarget() } : undefined}
@@ -2178,6 +2186,7 @@ export function Chat({
 						send();
 					}}
 				/>
+				</VoiceSession>
 				</Conversation>
 				{sideThread.state?.mode === "panel" && (
 					<SideThreadPanel>
@@ -2670,14 +2679,13 @@ export function DockOverlay({
 		return () => ro.disconnect();
 	}, []);
 
-	// ADAPT QUESTION LAYOUT (Appearance; owner-approved plan): while a NATIVE
-	// question is expanded, the whole bottom region takes the width the
-	// question card solved for (components/question-layout.ts), capped at the
-	// transcript width. Folded bars, reveal invitations, plugin questions,
-	// practice and the composer keep the default 46rem. The request carries
-	// only geometry/font inputs — never typing state (#674).
+	// Expanded native answers and practice work get extra writing room.
+	// Folded bars, reveal invitations, plugins and chat keep the 46rem dock.
+	// The layout request is independent of typing state (#674).
 	const { appearance } = useAppearance();
-	const adaptive = appearance.adaptiveQuestions && !!pending && !pluginQuestion && !unreadablePlugin;
+	const answering = expanded && !revealPending && !pluginQuestion && !unreadablePlugin && (!!pending || (!!practice && !pluginPractice));
+	const workspace = answering && (appearance.adaptiveQuestions || !pending) ? answerWorkspaceWidth(rem, blockW) : null;
+	const adaptive = !workspace && appearance.adaptiveQuestions && !!pending && !pluginQuestion && !unreadablePlugin;
 	// Full: the card's shell may line up with the transcript's text column
 	// (dockContainerMax: block - 1rem); a set width caps it there.
 	const containerMax = dockContainerMax(blockW, rem, appearance.transcriptMaxWidth);
@@ -2691,9 +2699,7 @@ export function DockOverlay({
 		[adaptive, blockW, containerMax, fontKey, geometry.chrome, geometry.base, geometry.floor],
 	);
 	const [questionLayout, setQuestionLayout] = useState<QuestionLayout | null>(null);
-	const adaptedW = adaptive && expanded && !revealPending && questionLayout && questionLayout.width + geometry.chrome > DOCK_W
-		? questionLayout.width + geometry.chrome
-		: null;
+	const adaptedW = workspace ?? (answering ? answerDockWidth(rem, containerMax, adaptive ? questionLayout : null) : null);
 	const dockW = Math.min(adaptedW ?? DOCK_W, blockW || Infinity);
 	const flankW = Math.round(blockW / 2 - dockW / 2 - 2 * MARGIN_GAP);
 	const dockRef = useRef<HTMLDivElement>(null);
@@ -2810,6 +2816,14 @@ export function DockOverlay({
 	};
 	const expandAndRevealRef = useRef(expandAndReveal);
 	expandAndRevealRef.current = expandAndReveal;
+	const voice = useContext(VoiceContext);
+	// A folded exercise cannot claim dictation. Leave a teaching check
+	// behind its reading field until the learner says “show question”.
+	useEffect(() => {
+		if (voice?.resuming && !expanded && !revealPending && (pending || practice) && !pluginQuestion && !pluginPractice) {
+			expandAndRevealRef.current();
+		}
+	}, [voice?.resuming, expanded, revealPending, pending, practice, pluginQuestion, pluginPractice]);
 	// ENTER OPENS THE WAITING CHECK (owner, keyboard round 2026-10-06):
 	// while a question waits with the dock CLOSED — behind its reveal
 	// invitation or collapsed by scroll — Enter is never dead. Any live
@@ -2924,7 +2938,7 @@ export function DockOverlay({
 		<div className="pointer-events-none absolute inset-x-0 bottom-0" style={{ right: sbInset }}>
 			<div className="h-24 bg-gradient-to-t from-background via-background/85 to-transparent" />
 			<div ref={blockRef} className="relative bg-background pb-5">
-				<div ref={dockRef} data-dock-width={adaptedW ?? undefined} className={DOCK} style={adaptedW ? { maxWidth: adaptedW } : undefined}>
+				<div ref={dockRef} data-dock-width={adaptedW ?? undefined} data-answer-workspace={workspace ? "" : undefined} className={DOCK} style={adaptedW ? { maxWidth: adaptedW } : undefined}>
 					<div ref={viewportRef} data-dock-viewport="" className="pointer-events-auto">
 					<div ref={bodyRef}>
 					{setupCta}
@@ -2992,6 +3006,7 @@ export function DockOverlay({
 									workingRef={workingRef}
 									onEscape={dictationCancel}
 									dictationClaim={!revealPending}
+									splitWorkspace={!!workspace}
 									compactionRunning={compactionRunning}
 									layoutRequest={layoutRequest}
 									onLayout={setQuestionLayout}

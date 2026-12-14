@@ -76,6 +76,7 @@ import { graphFolderIds, graphFolderVisibleIds, incrementalLayout, propositionSe
 import { planCostLabel } from "@/components/usage-format";
 import { CLUSTER_LIGHTNESS, GraphCanvasRenderer, type GraphRenderSettings } from "./graph-canvas.ts";
 import { useAppearance } from "@/components/settings/appearance";
+import { onFontsLoaded } from "@/components/question-layout";
 import { usePopoverDismiss } from "@/components/popover-dismiss";
 import { INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
 import { useActivity } from "@/components/activity-dock";
@@ -1415,7 +1416,9 @@ export function GraphView({
 			initialCamera,
 		);
 		rendererRef.current = renderer;
+		const stopFonts = onFontsLoaded(document.fonts, () => renderer.refreshLabelMetrics());
 		return () => {
+			stopFonts();
 			rendererRef.current = null;
 			// Flush a pending camera write so an unmount <250ms after a
 			// move still persists the user's last standpoint.
@@ -1460,7 +1463,7 @@ export function GraphView({
 				hoverText: tokenHex("--foreground"),
 				clusterLightness: CLUSTER_LIGHTNESS[resolvedMode],
 			},
-			// Match the app typography (Geist via the body's stack).
+			// Match the UI font active on the surrounding controls.
 			fontFamily: getComputedStyle(document.body).fontFamily,
 		});
 	}, [snapshot, isEmpty, resolvedMode, colors]);

@@ -35,9 +35,16 @@ export const CONFIDENCE_COLORS: readonly string[] = [
  *  rgba(230,230,230,.35) was the dark foreground's value). */
 const RAIL_TICK = "color-mix(in oklab, var(--foreground) 35%, transparent)";
 
-/** The rail's paint for a stop value (0–100). */
+// Spoken percentages can fall between ticks. Only snap the paint color,
+// keeping the fill, thumb and recorded probability at the exact value.
+export function nearestConfidenceIndex(value: number) {
+	return CONFIDENCE_STOPS.reduce((best, stop, index) =>
+		Math.abs(stop - value) < Math.abs(CONFIDENCE_STOPS[best]! - value) ? index : best, 0);
+}
+
+/** The rail's paint for a value from 0 to 100. */
 export function confidenceRailStyle(value: number): CSSProperties {
-	const color = CONFIDENCE_COLORS[CONFIDENCE_STOPS.indexOf(value)] ?? CONFIDENCE_COLORS[2]!;
+	const color = CONFIDENCE_COLORS[nearestConfidenceIndex(value)]!;
 	return {
 		backgroundColor: "var(--background)",
 		backgroundImage: [

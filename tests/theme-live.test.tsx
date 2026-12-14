@@ -19,6 +19,11 @@ it("same-mode theme/override changes feed new paint to the mounted graph without
 		positions: { n1: { x: 10, y: 20 } },
 	} as unknown as GraphSnapshot;
 	let graphReads = 0;
+	const fonts = Object.assign(new dom.window.EventTarget(), {
+		loaded: false,
+		*[Symbol.iterator]() { if (this.loaded) yield { status: "loaded" }; },
+	});
+	Object.defineProperty(dom.document, "fonts", { value: fonts });
 	const globals = {
 		window: dom.window, document: dom.document, HTMLElement: dom.window.HTMLElement,
 		Element: dom.window.Element, Node: dom.window.Node, SVGElement: dom.window.SVGElement,
@@ -55,6 +60,7 @@ it("same-mode theme/override changes feed new paint to the mounted graph without
 		};
 	} });
 	const feeds: CanvasData[] = [], renderers: GraphCanvasRenderer[] = [];
+	const redraw = t.mock.method(GraphCanvasRenderer.prototype, "refreshLabelMetrics", () => {});
 	t.mock.method(GraphCanvasRenderer.prototype, "setData", function (this: GraphCanvasRenderer, data: CanvasData) { feeds.push(data); renderers.push(this); });
 	for (const method of ["setSettings", "setVisible", "setRegionTuning", "setPhysicsTuning"] as const) t.mock.method(GraphCanvasRenderer.prototype, method, () => {});
 	const { createRoot } = await import("react-dom/client");
@@ -72,11 +78,17 @@ it("same-mode theme/override changes feed new paint to the mounted graph without
 		assert.ok(feeds.length > 0, "real GraphView reaches its canvas feed");
 		assert.equal(feeds.at(-1)!.colors.label, mocha.colors.textMuted);
 		const count = feeds.length;
+		fonts.loaded = true;
+		fonts.dispatchEvent(new dom.window.Event("loadingdone"));
+		fonts.dispatchEvent(new dom.window.Event("loadingdone"));
+		assert.equal(redraw.mock.callCount(), 1, "only newly loaded faces rewrap canvas labels");
+		assert.equal(feeds.length, count, "font completion does not rebuild graph data");
 		await act(async () => live.onAppearanceChange({ theme: gruvbox.id }));
 		assert.equal(live.resolvedMode, "dark");
 		assert.ok(feeds.length > count, "dark→dark palette switching refreshes captured canvas paint");
 		assert.equal(feeds.at(-1)!.colors.node, gruvbox.colors.text);
 		assert.equal(feeds.at(-1)!.colors.edge, gruvbox.colors.textMuted);
+		assert.equal(document.documentElement.getAttribute("data-lh-theme"), gruvbox.id);
 		await act(async () => live.onAppearanceChange({ theme: gruvbox.id, colors: { text: "#123456", textMuted: "#654321" } }));
 		assert.equal(feeds.at(-1)!.colors.hoverText, "#123456");
 		assert.equal(feeds.at(-1)!.colors.label, "#654321");
@@ -121,6 +133,16 @@ it("a server palette refresh cannot overwrite newer live colors or mode; typogra
 		assert.equal(document.documentElement.style.getPropertyValue("--foreground"), dawn.colors.text);
 		assert.equal(document.documentElement.style.getPropertyValue("--font-prose"), "");
 		assert.equal(document.documentElement.style.getPropertyValue("--font-title"), "");
+		await act(async () => live.onAppearanceChange({ theme: "chimpland-paper" }));
+		assert.equal(document.documentElement.getAttribute("data-lh-theme"), "chimpland-paper");
+		assert.equal(document.documentElement.classList.contains("light"), true);
+		await act(async () => live.onAppearanceChange({ theme: "chimpland" }));
+		assert.equal(document.documentElement.classList.contains("dark"), true);
+		assert.equal(document.documentElement.getAttribute("data-lh-theme"), "chimpland");
+		document.documentElement.style.setProperty("--font-title", "var(--font-prose)");
+		await act(async () => render({ theme: "default", fontFamily: "Georgia", sessionNameSerif: false }));
+		assert.equal(document.documentElement.style.getPropertyValue("--font-title"), "");
+		assert.match(document.documentElement.style.getPropertyValue("--font-prose"), /Lexend Deca/);
 	} finally {
 		await act(async () => root.unmount());
 		for (const [key, descriptor] of saved) {

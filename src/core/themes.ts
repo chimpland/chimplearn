@@ -153,6 +153,16 @@ export const BUILTIN_THEMES: readonly Theme[] = [
 			error: "#ef4444", success: "#22c55e", warning: "#f59e0b",
 		},
 	},
+	builtin("Chimpland", "dark", {
+		background: "#000000", surface: "#101011", border: "#29292b", text: "#f3f3f3", textMuted: "#a2a2a6",
+		accent: "#f1d393", bold: "#ffffff", italic: "#f1d393", code: "#b5dce3",
+		error: "#ff9686", success: "#9cd7b0", warning: "#f1d393",
+	}),
+	builtin("Chimpland Paper", "light", {
+		background: "#f6f1e7", surface: "#fffcf6", border: "#dcd4c6", text: "#2f2c29", textMuted: "#6b645d",
+		accent: "#93513a", bold: "#2f2c29", italic: "#93513a", code: "#31646e",
+		error: "#af3b36", success: "#356749", warning: "#855817",
+	}),
 	builtin("Catppuccin Latte", "light", {
 		background: "#eff1f5", surface: "#e6e9ef", border: "#ccd0da", text: "#4c4f69", textMuted: "#6c6f85",
 		accent: "#8839ef", bold: "#7287fd", italic: "#ea76cb", code: "#fe640b",

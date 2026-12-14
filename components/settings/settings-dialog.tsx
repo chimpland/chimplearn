@@ -206,6 +206,7 @@ export function SettingsDialogBody({
 	);
 	const [error, setError] = useState<string | null>(null);
 	const [fileAccessError, setFileAccessError] = useState<string | null>(null);
+	const [readAttempt,setReadAttempt] = useState(0);
 	// MenuShell open-count — drives the content column's scroll lock.
 	const [openMenus, setOpenMenus] = useState(0);
 	const contentRef = useRef<HTMLDivElement | null>(null);
@@ -298,12 +299,15 @@ export function SettingsDialogBody({
 			.then((r) =>
 				r.ok ? r.json() : Promise.reject(new Error(`status ${r.status}`)),
 			)
-			.then((body: { settings: UserSettings | null; fileAccessError?: string }) =>
-				applyLoaded(body.settings ?? { version: CURRENT_SETTINGS_VERSION }, body.fileAccessError ?? null),
-			)
+			.then((body: { settings: UserSettings | null; fileAccessError?: string }) => {
+				if (body.settings !== null && (!body.settings || typeof body.settings !== "object" || Array.isArray(body.settings))) {
+					return applyLoaded(null);
+				}
+				applyLoaded(body.settings ?? { version: CURRENT_SETTINGS_VERSION }, body.fileAccessError ?? null);
+			})
 			.catch(() => applyLoaded(null));
 		return () => { alive = false; };
-	}, [writeOrder]);
+	}, [writeOrder, readAttempt]);
 
 	/** ONE writer for the whole dialog: PUT the whole section, keep the
 	 *  record mirror in sync, surface route errors inline (a 400 is a
@@ -410,6 +414,10 @@ export function SettingsDialogBody({
 			{/* Header — the app's quiet CMU title language. */}
 			<header className="flex h-15 shrink-0 items-center gap-3 border-b border-border px-5">
 				<h2 className="font-title text-2xl tracking-tight">Settings</h2>
+				<select aria-label="Settings section" className="settings-jump" value={selected}
+					onChange={event=>setActive(event.currentTarget.value as SectionId)}>
+					{navSections.map(s=><option key={s.id} value={s.id}>{s.label}</option>)}
+				</select>
 				<Hint
 						// Esc closes through the shared interaction owner.
 						label="Close"
@@ -494,8 +502,12 @@ export function SettingsDialogBody({
 							Loading settings…
 						</p>
 					) : record === null ? (
-						<p className="px-6 py-5 text-xs text-muted-foreground/70">
-							Settings could not be loaded — refresh to retry.
+						<p role="alert" className="px-6 py-5 text-sm text-muted-foreground">
+							Settings could not be loaded.{" "}
+							<button type="button" data-testid="retry-settings" className="underline" onClick={()=>{
+								setRecord(undefined);
+								setReadAttempt(n => n + 1);
+							}}>Retry</button>
 						</p>
 					) : (
 						<div>

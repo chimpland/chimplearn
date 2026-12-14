@@ -23,6 +23,29 @@ after(() => {
  if (send) Object.defineProperty(process, "send", send); else delete process.send;
  if (connected) Object.defineProperty(process, "connected", connected); else delete (process as { connected?: boolean }).connected;
 });
+test("idle Chimplearn reads only local status and defers discovery even for a connected account", async () => {
+ const {GET} = await import("../app/api/models/route.ts");
+ const prior = process.env.LH_CHIMPLEARN;
+ process.env.LH_CHIMPLEARN="1";
+ try {
+  const start = pending.length;
+  const check = GET(new Request("http://localhost/api/models"));
+  const calls = pending.slice(start);
+  for(const {id,channel,op} of calls) {
+   ipc({id,channel,op,ok:true,value:channel==="lh:subscriptions" ? {statuses:[],models:{}} :
+    {status:status("A"),epoch:1,authorityRevision:1,revision:1}});
+  }
+  const body = await (await check).json();
+  assert.deepEqual(calls.map(r=>r.op).sort(), ["snapshot","status"]);
+  assert.equal(body.chatGPTDiscoveryDeferred,true);
+  assert.equal(chatGPTStatus().activeId,"A");
+  assert.equal(chatGPTModels().length,0);
+  assert.throws(()=>chatGPTScope(model.id));
+ } finally {
+  if(prior===undefined) delete process.env.LH_CHIMPLEARN;
+  else process.env.LH_CHIMPLEARN=prior;
+ }
+});
 test("overlapping cold catalog callers await the winning generation even when the older reply arrives first", async () => {
  assert.equal(chatGPTModels().length, 0);
  let settled = false;

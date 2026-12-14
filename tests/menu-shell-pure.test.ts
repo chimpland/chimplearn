@@ -45,6 +45,15 @@ describe("computeMenuPlacement — side", () => {
 });
 
 describe("computeMenuPlacement — cap + position", () => {
+	it("keeps both edges of a zoomed picker inside a narrow viewport", () => {
+		const view = { width: 320, height: 568 };
+		for (const align of ["left", "right"] as const) {
+			const p = computeMenuPlacement(rect(200,240), view, 130, "down", align, 304);
+			assert.equal(p.style[align], 8);
+		}
+		assert.equal(computeMenuPlacement(rect(200,240), view, 130, "down", "right", 160).style.right, 20);
+	});
+
 	it("caps at 60vh when the side has more room than that", () => {
 		// Anchor high: 648px below it — more than 60vh(480) → the cap is 60vh.
 		const p = computeMenuPlacement(rect(100, 140), viewport(800), 300, "down", "right");

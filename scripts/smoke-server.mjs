@@ -139,6 +139,7 @@ registerHooks({resolve(specifier,context,next){ const result=next(specifier,cont
 		cwd: standalone,
 		env: {
 			...probeEnv(process.env, home),
+			...(process.argv.includes("--study") ? { LH_CHIMPLEARN: "1" } : {}),
 			...(ELECTRON_MODE ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
 			NODE_ENV: "production",
 			PORT: String(port),
@@ -195,6 +196,10 @@ registerHooks({resolve(specifier,context,next){ const result=next(specifier,cont
 		}
 		await verifyCorePlugins({ root: ROOT, standalone, dataDirectory: dataDir, url });
 		await verifyPluginServer(url, home);
+		if (process.argv.includes("--study")) {
+			const { verifyStudyServer } = await import("./smoke-study-runtime.mjs");
+			await verifyStudyServer(url, dataDir);
+		}
 		if (BROWSER_MODE) {
 			const { verifyPluginBrowser } = await import("./smoke-plugin-browser.mjs");
 			const evidenceDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "lh-plugin-browser-evidence-"));

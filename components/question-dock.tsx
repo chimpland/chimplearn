@@ -8,7 +8,10 @@ import { finishDictation, isDictationActive, joinDictation, useDictationTarget }
 import { useEnterSubmits } from "@/components/enter-submits";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
+import { composingQuestionKey, pluginQuestionKeySuppressed } from "./plugin-question-keys";
 import { PathInput, pathInputClassName } from "@/components/path-input";
+import { VoiceField, useAnswerEdit } from "./voice-field";
+import { PromptTitle } from "./answer-navigation";
 import { MalformedQuestion } from "@/components/malformed-question";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { QuestionPreview } from "@/components/question-preview";
@@ -21,6 +24,7 @@ import {
 	DEFAULT_CONFIDENCE_INDEX,
 	emptyDockSelection,
 	displayedOptionLetter,
+	optionLetterAt,
 	questionDisplayOptions,
 	resolveCorrect,
 	toolQuestionKind,
@@ -42,7 +46,7 @@ import {
 	type Phase3,
 } from "@/src/core";
 import type { PrepareBuiltinSubmission } from "./plugin-submission-adapters";
-import { CONFIDENCE_COLORS, confidenceRailStyle } from "@/components/confidence-rail";
+import { CONFIDENCE_COLORS, confidenceRailStyle, nearestConfidenceIndex } from "@/components/confidence-rail";
 import {
 	ANSWER_COLUMN_FRAME,
 	ANSWER_OPTIONS_PAD,
@@ -53,7 +57,7 @@ import {
 	type QuestionLayout,
 } from "@/components/question-layout";
 import { useQuestionLayout, type QuestionLayoutRequest } from "@/components/use-question-layout";
-import { captureReadingPosition, holdAcrossSwitch, restoreReadingPosition, revealFocused, trackReadingPosition, visibleFocused } from "@/components/dock-switch";
+import { captureReadingPosition, holdAcrossSwitch, restoreReadingPosition, revealFocused, scrollNearest, trackReadingPosition, visibleFocused } from "@/components/dock-switch";
 
 export type { QuestionLayoutRequest } from "@/components/use-question-layout";
 
@@ -67,7 +71,7 @@ const QC_QUESTION = "mb-3 font-medium";
 const QC_CONTEXT = "mb-3 text-sm text-muted-foreground";
 const QC_OPTION_LIST = "flex flex-col gap-2 pb-2";
 const QC_OPTION_ROW = "flex items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm outline-none transition-colors";
-const QC_OPTION_MARK = "flex size-4 shrink-0 items-center justify-center border";
+const QC_OPTION_MARK = "question-option-mark flex size-4 shrink-0 items-center justify-center border";
 const QC_OPTION_LETTER = "text-[0.625rem] font-medium leading-none";
 const QC_OTHER_INPUT = "lh-input w-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground";
 const OTHER_PLACEHOLDER = "Type your own answer…";
@@ -81,13 +85,14 @@ const QC_CONFIDENCE_TRACK = "relative h-4 min-w-0 flex-1";
 // so label→rail is the 12px flex gap + 8px. The slot fits "100%" exactly,
 // so rail→"100%" is that same 12px + 8px; shorter values sit CENTERED in
 // it, splitting their spare width across both sides.
-const QC_CONFIDENCE_VALUE = "w-[4ch] shrink-0 text-center font-mono text-sm tabular-nums";
+const QC_CONFIDENCE_VALUE = "lh-confidence-value w-[4ch] shrink-0 text-center font-ui text-sm tabular-nums";
 
 /** The question card's label: the tool's own name for probe-phase calls. */
 export function questionCardLabel(tool: string | undefined, kind: string, questionType: string | undefined): string {
 	if (tool === "probe") return "Probe";
 	if (tool === "recall") return "Recall";
 	if (kind === "quiz") return questionType === "predict" ? "Prediction" : "Check";
+	if (kind === "explain" && tool === "explain") return questionType === "predict" ? "Prediction · Free response" : "FRQ · Free response";
 	if (kind === "explain") return "Explain";
 	return "Question";
 }
@@ -218,6 +223,7 @@ export interface QuestionDockProps {
 	compactionRunning?: boolean;
 	/** Adaptive layout (Appearance → Adapt question layout); null/absent = off. */
 	layoutRequest?: QuestionLayoutRequest | null;
+	splitWorkspace?: boolean;
 	/** Reports the solved layout (null when off or unmounted). */
 	onLayout?: (layout: QuestionLayout | null) => void;
 }
@@ -242,6 +248,7 @@ export function QuestionDock({
 	compactionRunning = false,
 	workingRef,
 	layoutRequest,
+	splitWorkspace,
 	onLayout,
 }: QuestionDockProps) {
 	// The probe-phase names (owner, 2026-10-09) canonicalize onto their
@@ -301,6 +308,7 @@ export function QuestionDock({
 					dictationClaim={dictationClaim}
 					compactionRunning={compactionRunning}
 					layoutRequest={layoutRequest}
+					splitWorkspace={splitWorkspace}
 					onLayout={onLayout}
 				/>
 			</div>
@@ -396,6 +404,7 @@ function QuestionDockForm({
 	compactionRunning = false,
 	workingRef,
 	layoutRequest,
+	splitWorkspace,
 	onLayout,
 }: Omit<QuestionDockProps, "expanded" | "onExpand" | "reveal">) {
 	const kind = toolQuestionKind(toolName);
@@ -404,6 +413,8 @@ function QuestionDockForm({
 	const questionPartRef = useRef<HTMLDivElement>(null);
 	const optionsRef = useRef<HTMLDivElement>(null);
 	const confidenceRef = useRef<HTMLDivElement>(null);
+	const [scrollRequest, setScrollRequest] = useState<{ target: number | "confidence" }>();
+	const edit = useAnswerEdit();
 
 	// Canonical QuestionData, built once per question. Quiz options are
 	// deterministically shuffled (seeded by toolCallId) so position never leaks
@@ -430,7 +441,7 @@ function QuestionDockForm({
 			kind,
 			// The role (owner 2026-10-03): predict questions gate by it in the
 			// view (never collapsed) and the answered card tucks the explanation.
-			questionType: kind === "quiz" ? normalizeQuizType((input as { type?: unknown }).type) : undefined,
+			questionType: kind === "quiz" || toolName === "explain" ? normalizeQuizType((input as { type?: unknown }).type) : undefined,
 			question: input.question,
 			context: input.details,
 			mode,
@@ -452,7 +463,7 @@ function QuestionDockForm({
 			q.committedAnswer = explainInput.correctAnswer;
 		}
 		return q;
-	}, [toolCallId, kind, input]);
+	}, [toolCallId, toolName, kind, input]);
 
 	// The selection state machine lives in question-core (pure, tested):
 	// single-select displaces, multi-select coexists — picking the ask
@@ -474,11 +485,10 @@ function QuestionDockForm({
 	 * in time — submit reads these, kept current at every write site. */
 	const thinkingTextRef = useRef(initialDraft?.thinking ?? "");
 	const answerTextRef = useRef(initialDraft?.text ?? "");
-	// Confidence (owner, 2026-10-01): an index into CONFIDENCE_STOPS,
-	// resting at 50 — a real coin flip by definition, untouched or
-	// deliberate (the same number, the same meaning). The dock unmounts
-	// between questions, so each question starts fresh at 50.
-	const [confIdx, setConfIdx] = useState<number>(initialDraft?.confidenceIndex ?? DEFAULT_CONFIDENCE_INDEX);
+	// The slider and keyboard use the six stops. Speech can give an
+	// exact percentage. Untouched and deliberate 50 both mean a coin flip.
+	const [confidence, setConfidence] = useState(initialDraft?.confidencePercent ??
+		CONFIDENCE_STOPS[initialDraft?.confidenceIndex ?? DEFAULT_CONFIDENCE_INDEX]!);
 	const selectMode: SelectMode = qd.mode === "multi-select" ? "multi-select" : "single-select";
 
 	// The PRIMARY dictation input (owner, STT round 1): while a question
@@ -509,7 +519,31 @@ function QuestionDockForm({
 		dictationClaim,
 	);
 
-	const toggle = (idx: number) => setSel(toggleOption(selectMode, sel, idx));
+	const formValues = useRef({ sel, other, confidence });
+	const applySelection = (updater: DockSelection | ((prev: DockSelection) => DockSelection)): DockSelection => {
+		const next = typeof updater === "function" ? updater(formValues.current.sel) : updater;
+		formValues.current = { ...formValues.current, sel: next };
+		setSel(next);
+		return next;
+	};
+	const applyConfidence = (percent: number) => {
+		formValues.current = { ...formValues.current, confidence: percent };
+		setConfidence(percent);
+	};
+	const confidenceError = (percent: number) => {
+		if (kind !== "quiz") return "This question doesn’t take a confidence rating.";
+		if (!Number.isInteger(percent) || percent < 0 || percent > 100) return "Say a whole percentage from 0 to 100.";
+	};
+	const applyOther = (value: string) => {
+		formValues.current = { ...formValues.current, other: value };
+		setOther(value);
+	};
+	const optionLetter = (index: number) =>
+		displayedOptionLetter(qd.optionOrder, index + 1) ??
+		(qd.options.length <= 26 ? optionLetterAt(index + 1) : undefined);
+	const isValidSelectQuestion = qd.mode !== "text" && qd.options.length > 0;
+
+	const toggle = (idx: number) => applySelection((prev) => toggleOption(selectMode, prev, idx));
 
 	const nativeCanSubmit =
 		qd.mode === "text"
@@ -520,25 +554,104 @@ function QuestionDockForm({
 	const currentQuestion = useRef(qd); currentQuestion.current = qd;
 	const mounted = useRef(true);
 	useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-	const formValues = useRef({ sel, other, confIdx }); formValues.current = { sel, other, confIdx };
+	const choiceSubmitPendingRef = useRef(false);
+	const latestProps = useRef({
+		active,
+		dictationClaim,
+		compactionRunning,
+		preparing,
+		hasPendingInput,
+		onSubmit,
+		onPrepareSubmission,
+		onSaveDraft,
+	});
+	latestProps.current = {
+		active,
+		dictationClaim,
+		compactionRunning,
+		preparing,
+		hasPendingInput,
+		onSubmit,
+		onPrepareSubmission,
+		onSaveDraft,
+	};
 	useLayoutEffect(() => {
 		if (!viewReader) return;
 		const read = (): NativeQuestionViewState => {
-			const { sel, other, confIdx } = formValues.current;
+			const { sel, other, confidence } = formValues.current;
 			return { question: qd, draft: { dontKnow: sel.dontKnow,
 				values: [...sel.selected].flatMap(index => qd.options[index] ? [qd.options[index]!.value] : []),
 				otherSelected: sel.otherSelected, other, text: answerTextRef.current, thinking: thinkingTextRef.current,
-				...(kind === "quiz" ? { confidence: CONFIDENCE_STOPS[confIdx] } : {}) } };
+				...(kind === "quiz" ? { confidence } : {}) } };
 		};
 		viewReader.current = read;
 		return () => { if (viewReader.current === read) viewReader.current = null; };
 	}, [viewReader, qd, kind]);
 	const viewPresentationKey = JSON.stringify({ ...toClientQuestion(qd), questionType: qd.questionType });
-	useLayoutEffect(() => { viewReader?.changed?.(); }, [viewReader, sel, other, text, thinking, confIdx, viewPresentationKey]);
-	const submit = () => {
-		if (!canSubmit || compactionRunning || preparing) return;
-		if (onPrepareSubmission) {
-			onPrepareSubmission({ question: qd, isCurrent: () => mounted.current && currentQuestion.current === qd && isInteractionScopeEligible(rootRef.current, controller), capture: captureRequest });
+	useLayoutEffect(() => { viewReader?.changed?.(); }, [viewReader, sel, other, text, thinking, confidence, viewPresentationKey]);
+	const canSubmitSelection = (selection: DockSelection, otherValue: string): boolean =>
+		qd.mode === "text"
+			? answerTextRef.current.trim().length > 0
+			: selection.dontKnow || (selection.otherSelected && otherValue.trim().length > 0) || selection.selected.size > 0;
+	const canSubmitNow = (): boolean =>
+		canSubmitSelection(formValues.current.sel, formValues.current.other) ||
+		latestProps.current.hasPendingInput?.(currentQuestion.current) === true;
+	type VoiceSelection = { sel: DockSelection; confidence: number };
+	const captureRequest = (override?: VoiceSelection): AnswerRequest => {
+		const { sel: chosen, confidence: percent } = override ?? formValues.current;
+		const { other: liveOther } = formValues.current;
+		const orderedIndices = [...chosen.selected].sort((a, b) => a - b);
+		const req: AnswerRequest = {
+			dontKnow: chosen.dontKnow,
+			values: orderedIndices.map((i) => qd.options[i]!.value),
+			other: chosen.otherSelected ? liveOther : undefined,
+			text: qd.mode === "text" ? answerTextRef.current : undefined,
+			thinking: qd.mode !== "text" ? thinkingTextRef.current.trim() || undefined : undefined,
+			// Always sent on quiz answers (owner: 50 must mean 50, never
+			// "untouched"); buildAnswer drops it on "I don't know".
+			confidence: kind === "quiz" ? percent : undefined,
+		};
+		// Snapshot before optimistic submission unmounts the form. Ref values
+		// include the dictation finals that just landed, unlike stale closures.
+		latestProps.current.onSaveDraft?.({
+			selection: { ...chosen, selected: new Set(chosen.selected) },
+			thinking: thinkingTextRef.current,
+			other: liveOther,
+			text: answerTextRef.current,
+			confidenceIndex: nearestConfidenceIndex(percent),
+			...(!CONFIDENCE_STOPS.includes(percent) ? { confidencePercent: percent } : {}),
+		});
+		return req;
+	};
+	const doSubmit = (selOverride?: VoiceSelection) => {
+		const { compactionRunning: compacting, preparing: prep, onSubmit: deliver } = latestProps.current;
+		if (!mounted.current || currentQuestion.current !== qd || compacting || prep || edit.waiting.current) return;
+		if (selOverride) {
+			if (!canSubmitSelection(selOverride.sel, formValues.current.other)) return;
+		} else if (!canSubmitNow()) {
+			return;
+		}
+		deliver(buildAnswer(qd, captureRequest(selOverride), toolName));
+	};
+	const submitNow = (selOverride?: VoiceSelection) => {
+		const { compactionRunning: compacting, preparing: prep, onPrepareSubmission: prepare } = latestProps.current;
+		if (compacting || prep || edit.waiting.current) return;
+		if (selOverride) {
+			if (!canSubmitSelection(selOverride.sel, formValues.current.other)) return;
+		} else if (!canSubmitNow()) {
+			return;
+		}
+		if (prepare) {
+			let usedOverride = false;
+			prepare({
+				question: qd,
+				isCurrent: () => !edit.waiting.current && mounted.current && currentQuestion.current === qd && isInteractionScopeEligible(rootRef.current, controller),
+				capture: () => {
+					const override = !usedOverride ? selOverride : undefined;
+					usedOverride = true;
+					return captureRequest(override);
+				},
+			});
 			return;
 		}
 		/* FINISH DICTATION FIRST (owner, 2026-10-01): Enter may arrive while
@@ -548,37 +661,74 @@ function QuestionDockForm({
 		 * forgotten stop. The field values below come from the REF mirrors
 		 * because the flush lands via setState after an await. */
 		if (!isDictationActive()) {
-			doSubmit();
+			doSubmit(selOverride);
 			return;
 		}
-		void finishDictation().then(doSubmit);
+		void finishDictation().then(() => doSubmit(selOverride), () => {});
 	};
-	const captureRequest = (): AnswerRequest => {
-		const { sel, other, confIdx } = formValues.current;
-		const req: AnswerRequest = {
-			dontKnow: sel.dontKnow,
-			values: [...sel.selected].map((i) => qd.options[i]!.value),
-			other: sel.otherSelected ? other : undefined,
-			text: qd.mode === "text" ? answerTextRef.current : undefined,
-			thinking: qd.mode !== "text" ? thinkingTextRef.current.trim() || undefined : undefined,
-			// Always sent on quiz answers (owner: 50 must mean 50, never
-			// "untouched"); buildAnswer drops it on "I don't know".
-			confidence: kind === "quiz" ? CONFIDENCE_STOPS[confIdx] : undefined,
+	const submit = () => {
+		if (choiceSubmitPendingRef.current) return;
+		submitNow();
+	};
+	const submitChoice = (indices: number[] | undefined, percent?: number): string | undefined => {
+		if (!mounted.current || currentQuestion.current !== qd || !isValidSelectQuestion) {
+			return "Choice submission isn’t available for this question.";
+		}
+		const { active: isActive, dictationClaim: claimed, compactionRunning: compacting, preparing: prep } = latestProps.current;
+		if (isActive === false) return "Open the question before submitting.";
+		if (!claimed) return "Choice submission isn’t available right now.";
+		if (compacting) return "Wait for compaction to finish before submitting.";
+		if (prep || choiceSubmitPendingRef.current) return "Submission is already in progress.";
+		if (edit.waiting.current) return "Wait for the edit or say “cancel” first.";
+		if (!isInteractionScopeEligible(rootRef.current, controller)) return "This question isn’t active right now.";
+		if (percent !== undefined) {
+			const error = confidenceError(percent);
+			if (error) return error;
+			if (indices === undefined) indices = [...formValues.current.sel.selected];
+		}
+		if (!Array.isArray(indices) || indices.length === 0) return "Choose an option first.";
+		const unique: number[] = [];
+		for (const idx of indices) {
+			if (!Number.isInteger(idx) || idx < 0 || idx >= qd.options.length || !qd.options[idx]) {
+				return "That option isn’t on this question.";
+			}
+			if (!unique.includes(idx)) unique.push(idx);
+		}
+		if (selectMode === "single-select" && unique.length !== 1) {
+			return "This question only accepts one option.";
+		}
+		const nextSel: DockSelection = {
+			selected: new Set(unique),
+			otherSelected: false,
+			dontKnow: false,
 		};
-		// Snapshot before optimistic submission unmounts the form. Ref values
-		// include the dictation finals that just landed, unlike stale closures.
-		onSaveDraft?.({
-			selection: { ...sel, selected: new Set(sel.selected) },
-			thinking: thinkingTextRef.current,
-			other,
-			text: answerTextRef.current,
-			confidenceIndex: confIdx,
+		// Validate both fields before mutating either. Keep them together
+		// through mic shutdown, plugin preparation and the draft snapshot.
+		if (percent !== undefined) applyConfidence(percent);
+		applySelection(nextSel);
+		setScrollRequest({ target: unique[unique.length - 1]! });
+		const selection = { sel: nextSel, confidence: formValues.current.confidence };
+		choiceSubmitPendingRef.current = true;
+		// VoiceField cancels capture synchronously right after an accepted
+		// return, so defer the native submit to a microtask where dictation is
+		// already closed and no trailing speech can ride along.
+		queueMicrotask(() => {
+			choiceSubmitPendingRef.current = false;
+			const { active: stillActive, dictationClaim: stillClaimed, compactionRunning: stillCompacting, preparing: stillPrep } = latestProps.current;
+			if (
+				!mounted.current ||
+				currentQuestion.current !== qd ||
+				stillActive === false ||
+				!stillClaimed ||
+				stillCompacting ||
+				stillPrep ||
+				!isInteractionScopeEligible(rootRef.current, controller)
+			) {
+				return;
+			}
+			submitNow(selection);
 		});
-		return req;
-	};
-	const doSubmit = () => {
-		if (!canSubmit) return;
-		onSubmit(buildAnswer(qd, captureRequest(), toolName));
+		return undefined;
 	};
 
 	/* ENTER SUBMITS FROM ANYWHERE (owner round 6, 2026-10-05): the same
@@ -588,7 +738,7 @@ function QuestionDockForm({
 
 	// Selecting Other never clears the thinking field — two channels, the
 	// answer and the reasoning behind it, side by side.
-	const selectOther = () => setSel(toggleOther(selectMode, sel));
+	const selectOther = () => applySelection((prev) => toggleOther(selectMode, prev));
 
 	/* ── The keyboard machine (shortcut wave B, owner rounds 2026-09-17) ──
 	   ↑/↓ walk EVERY answerable row in order — options first, then the
@@ -606,6 +756,10 @@ function QuestionDockForm({
 	   The listener is document-level and lives only while the dock is
 	   expanded — collapsed, the bar's native Enter expands it. */
 	const [kbdIdx, setKbdIdx] = useState<number | null>(null);
+	const walkTo = (index: number) => {
+		setKbdIdx(index);
+		setScrollRequest({ target: index });
+	};
 	const otherInputRef = useRef<HTMLDivElement>(null);
 	const thinkingRef = useRef<HTMLDivElement>(null);
 	// One row past the options is the trailing row: quiz → don't-know,
@@ -617,7 +771,7 @@ function QuestionDockForm({
 	const kbdAct = (idx: number) => {
 		if (idx < optionCount) toggle(idx);
 		else if (kind === "quiz")
-			setSel((prev) => ({ ...prev, selected: new Set(), otherSelected: false, dontKnow: !prev.dontKnow }));
+			applySelection((prev) => ({ ...prev, selected: new Set(), otherSelected: false, dontKnow: !prev.dontKnow }));
 		else {
 			// Space on the ask's Other row (owner refinement round,
 			// 2026-09-24): SELECTING it focuses the input for typing, but
@@ -627,7 +781,7 @@ function QuestionDockForm({
 			// the off-path lives here: clear the pick, keep the typed text,
 			// focus stays where it is. Re-selecting is the way back into
 			// the field.
-			if (sel.otherSelected) setSel((prev) => ({ ...prev, otherSelected: false, dontKnow: false }));
+			if (formValues.current.sel.otherSelected) applySelection((prev) => ({ ...prev, otherSelected: false, dontKnow: false }));
 			else {
 				otherInputRef.current?.focus();
 				selectOther();
@@ -638,10 +792,22 @@ function QuestionDockForm({
 	// Focus the walked row's focusable element — the Other row is a div,
 	// so its inline input is the focus target there.
 	const focusRow = (idx: number) => {
-		const row = rootRef.current?.querySelector(`[data-kbdrow="${idx}"]`) as HTMLElement | null;
+		const row = optionsRef.current?.querySelector<HTMLElement>(`[data-kbdrow="${idx}"]`);
 		if (!row) return;
 		const el = (row.querySelector("input, [data-file-path-input]") as HTMLElement | null) ?? row;
 		el.focus();
+	};
+	// Dictation keeps the native editor mounted but hidden. Tab can enter
+	// a live notebook through its pencil, or either open text editor.
+	const focusThinking = () => {
+		const form = rootRef.current?.querySelector("[data-answer-editor]");
+		const targets = [
+			form?.querySelector<HTMLElement>(".voice-keyboard input"),
+			form?.querySelector<HTMLElement>(".voice-source"),
+			thinkingRef.current,
+			form?.querySelector<HTMLElement>('[aria-label="Edit spoken lines"]'),
+		];
+		targets.find(el => el && isInteractionScopeEligible(el, controller))?.focus();
 	};
 
 	useEffect(() => {
@@ -663,6 +829,9 @@ function QuestionDockForm({
 			// Alt/Cmd/Ctrl combos are never ours (Alt+arrows cycle sessions
 			// globally — they must not ALSO walk the question rows).
 			const modded = e.altKey || e.metaKey || e.ctrlKey;
+			const row = t?.closest?.<HTMLElement>("[data-kbdrow]");
+			const focusedIndex = row && optionsRef.current?.contains(row) ? Number(row.dataset.kbdrow) : null;
+			const origin = focusedIndex ?? kbdIdx ?? formValues.current.sel.selected.values().next().value ?? null;
 			// Plain Tab toggles focus: rows → thinking. The confidence
 			// slider takes NO focus at all (owner, UI round 2026-10-01) —
 			// global ←/→ own its keyboard, so it never joins the chain.
@@ -671,50 +840,49 @@ function QuestionDockForm({
 			if (e.key === "Tab" && !e.shiftKey && !modded) {
 				e.preventDefault();
 				e.stopPropagation();
-				if (t?.closest?.("[data-kbdrow]")) thinkingRef.current?.focus();
+				if (focusedIndex !== null) focusThinking();
 				else {
-					const idx = kbdIdx ?? 0;
-					setKbdIdx(idx);
+					const idx = kbdIdx ?? formValues.current.sel.selected.values().next().value ?? 0;
+					walkTo(idx);
 					focusRow(idx);
 				}
 				return;
 			}
 			// Keys from a typing surface keep their meaning (arrows move
 			// the caret, space types).
-			if (typing || modded) return;
+			if (typing || modded || composingQuestionKey(e) || pluginQuestionKeySuppressed(e)) return;
+			if (!row && t?.closest?.("button") && (e.key === " " || e.key === "Enter")) return;
 			if (e.key === "ArrowDown") {
 				e.preventDefault();
-				const next = Math.min((kbdIdx ?? -1) + 1, rowCount - 1);
-				setKbdIdx(next);
+				const next = Math.min((origin ?? -1) + 1, rowCount - 1);
+				walkTo(next);
 				// Focus follows the walk while the user is IN the rows (Tab
 				// put them there) so focused and walked never diverge.
-				if (t?.closest?.("[data-kbdrow]")) focusRow(next);
+				if (focusedIndex !== null) focusRow(next);
 			} else if (e.key === "ArrowUp") {
 				e.preventDefault();
-				const next = Math.max((kbdIdx ?? rowCount) - 1, 0);
-				setKbdIdx(next);
-				if (t?.closest?.("[data-kbdrow]")) focusRow(next);
+				const next = Math.max((origin ?? rowCount) - 1, 0);
+				walkTo(next);
+				if (focusedIndex !== null) focusRow(next);
 			} else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
 				// Global confidence cycling (owner, UI round 2026-10-01): the
 				// SAME pattern as ↑/↓ over the rows — works wherever focus
 				// sits, no click-in, no focus ring. Dead on "I don't know"
 				// (the slider grays out and nothing is sent).
-				if (kind !== "quiz" || sel.dontKnow) return;
+				if (kind !== "quiz" || formValues.current.sel.dontKnow) return;
 				e.preventDefault();
-				setConfIdx((i) =>
-					Math.min(
-						CONFIDENCE_STOPS.length - 1,
-						Math.max(0, i + (e.key === "ArrowRight" ? 1 : -1)),
-					),
-				);
+				const current = formValues.current.confidence;
+				applyConfidence(e.key === "ArrowRight"
+					? CONFIDENCE_STOPS.find(stop => stop > current) ?? 100
+					: CONFIDENCE_STOPS.findLast(stop => stop < current) ?? 0);
 				// Confidence scrolls with the options: keep it in view.
-				confidenceRef.current?.scrollIntoView({ block: "nearest" });
+				setScrollRequest({ target: "confidence" });
 			} else if (e.key === " ") {
-				if (kbdIdx === null) return; // plain Space keeps scrolling the page
+				if (origin === null) return; // plain Space keeps scrolling the page
 				e.preventDefault();
-				kbdAct(kbdIdx);
+				kbdAct(origin);
 			} else if (e.key === "Enter") {
-				if (kbdIdx === null || !canSubmit) return;
+				if (kbdIdx === null || !canSubmitNow()) return;
 				e.preventDefault();
 				submit();
 			}
@@ -723,18 +891,27 @@ function QuestionDockForm({
 		return () => document.removeEventListener("keydown", onKeyDown);
 	});
 
-	// Keep the walked row visible (the question area scrolls internally).
-	useEffect(() => {
-		if (kbdIdx === null) return;
-		rootRef.current
-			?.querySelector(`[data-kbdrow="${kbdIdx}"]`)
-			?.scrollIntoView({ block: "nearest" });
-	}, [kbdIdx]);
+	// The split workspace can scroll just the option list even without
+	// an adaptive layout request. Reveal the live row after React commits,
+	// without moving keyboard focus for speech or scrolling the transcript.
+	useIsoLayoutEffect(() => {
+		if (!scrollRequest) return;
+		const { target } = scrollRequest;
+		const el = target === "confidence" ? confidenceRef.current
+			: optionsRef.current?.querySelector<HTMLElement>(`[data-kbdrow="${target}"]`);
+		if (!el) return;
+		for (let area = el.parentElement; area; area = area.parentElement) {
+			if (area.matches("[data-question-options], [data-answer-options], [data-dock-scroll-area], [data-dock-viewport]") && area.clientHeight > 0) {
+				scrollNearest(area, el);
+			}
+			if (area.hasAttribute("data-dock-viewport")) break;
+		}
+	}, [scrollRequest]);
 
 	const switchPosition = useRef<{ anchors: ReturnType<typeof captureReadingPosition>; focused: Element | null } | null>(null);
 	const readingPosition = useRef<{ id: string; anchors: ReturnType<typeof captureReadingPosition> } | null>(null);
 	const holdingPosition = useRef(false);
-	const trackPosition = layoutRequest != null;
+	const trackPosition = (layoutRequest != null || splitWorkspace !== undefined) && typeof ResizeObserver !== "undefined";
 	useIsoLayoutEffect(() => {
 		const question = questionPartRef.current;
 		if (!trackPosition || !question) return;
@@ -775,10 +952,15 @@ function QuestionDockForm({
 	// Across a switch the same nodes stay (focus, caret, drags), but the
 	// scrolling element changes. Transfer the reading anchor, then give
 	// focus priority only if the control was visible before switching.
-	const arrangement = columns ? "columns" : "stacked";
+	const arrangement = splitWorkspace ? "workspace" : columns ? "columns" : "stacked";
+	const wasSplit = useRef(splitWorkspace);
 	useIsoLayoutEffect(() => {
 		const root = rootRef.current;
-		const position = switchPosition.current;
+		const changed = wasSplit.current !== splitWorkspace;
+		wasSplit.current = splitWorkspace;
+		const saved = readingPosition.current;
+		const position = switchPosition.current ?? (changed && saved?.id === qd.id
+			? { anchors: saved.anchors, focused: root && visibleFocused(root) } : null);
 		switchPosition.current = null;
 		if (!position || !root) return;
 		const { anchors, focused } = position;
@@ -788,7 +970,7 @@ function QuestionDockForm({
 			restoreReadingPosition(anchors);
 			if (focused && root.ownerDocument.activeElement === focused) revealFocused(root);
 		}, { onStop: () => { holdingPosition.current = false; } });
-	}, [arrangement, qd.id]);
+	}, [arrangement, qd.id, splitWorkspace]);
 
 	/* Confidence (owner, 2026-10-01; UI rounds same day): a snapped
 		slider below the options and above "Your thinking" — the
@@ -835,17 +1017,17 @@ function QuestionDockForm({
 							aria-hidden
 							data-testid="confidence-rail"
 							className="pointer-events-none absolute top-1/2 left-2 right-2 h-1.5 -translate-y-1/2 rounded-full border border-border"
-							style={confidenceRailStyle(CONFIDENCE_STOPS[confIdx]!)}
+							style={confidenceRailStyle(confidence)}
 						/>
 						<input
 							type="range"
 							min={0}
 							max={100}
 							step={1}
-							value={CONFIDENCE_STOPS[confIdx]}
+							value={confidence}
 							disabled={sel.dontKnow}
 							aria-label="Confidence — the probability your selected answer is correct"
-							aria-valuetext={`${CONFIDENCE_STOPS[confIdx]} percent`}
+							aria-valuetext={`${confidence} percent`}
 							title="The probability your selected answer is correct — 50% is a coin flip. Adjust with ←/→."
 							data-testid="confidence-slider"
 							onChange={(e) => {
@@ -854,14 +1036,9 @@ function QuestionDockForm({
 								// halfway). Keyboard needs no handler here: the dock machine treats
 								// a focused range as non-typing (see the guard above) and its ←/→
 								// branch preventDefaults, which also cancels the native 1% step.
-								const v = Number(e.target.value);
-								let best = 0;
-								for (let i = 1; i < CONFIDENCE_STOPS.length; i++) {
-									if (Math.abs(CONFIDENCE_STOPS[i]! - v) < Math.abs(CONFIDENCE_STOPS[best]! - v)) best = i;
-								}
-								setConfIdx(best);
+								applyConfidence(CONFIDENCE_STOPS[nearestConfidenceIndex(Number(e.target.value))]!);
 							}}
-							style={{ color: CONFIDENCE_COLORS[confIdx] }}
+							style={{ color: CONFIDENCE_COLORS[nearestConfidenceIndex(confidence)] }}
 							className={cn(
 								"absolute inset-0 h-4 w-full cursor-pointer appearance-none bg-transparent outline-none",
 								"[&::-webkit-slider-runnable-track]:h-4 [&::-webkit-slider-runnable-track]:bg-transparent",
@@ -883,7 +1060,7 @@ function QuestionDockForm({
 							sel.dontKnow && "text-muted-foreground/50",
 						)}
 					>
-						{sel.dontKnow ? "—" : `${CONFIDENCE_STOPS[confIdx]}%`}
+						{sel.dontKnow ? "—" : `${confidence}%`}
 					</span>
 				</div>
 			</div>
@@ -893,11 +1070,12 @@ function QuestionDockForm({
 	// shared by both arrangements; the refs feed the layout probe.
 	const questionPart = (
 		<div ref={questionPartRef} data-question-part="">
-			<div className={QC_LABEL}>
+			<PromptTitle className={QC_LABEL} question={toolName === "explain" ? qd.question : undefined}>
 				{questionCardLabel(toolName, kind, qd.questionType)}
+				{kind === "quiz" && optionCount > 1 && " · " + optionCount + " choices"}
 				{qd.mode === "multi-select" && " · select all that apply"}
-			</div>
-			<div className={QC_QUESTION}>
+			</PromptTitle>
+			<div className={QC_QUESTION} data-prompt-text="">
 				<ToolContentResponse>{qd.question}</ToolContentResponse>
 			</div>
 			{qd.context && (
@@ -908,11 +1086,15 @@ function QuestionDockForm({
 		</div>
 	);
 	const optionList = qd.mode === "text" ? null : (
-		<div ref={optionsRef} data-question-options="">
+		<div ref={optionsRef} data-question-options="" data-long-options={qd.options.some(o => o.label.length > 38 || o.label.includes("\n") || (kind !== "quiz" && o.description)) || undefined}
+			onClickCapture={event => {
+				const row = (event.target as HTMLElement).closest<HTMLElement>("[data-kbdrow]");
+				if (row) setKbdIdx(Number(row.dataset.kbdrow));
+			}}>
 			<div className={QC_OPTION_LIST} role={qd.mode === "multi-select" ? "group" : "radiogroup"}>
 				{qd.options.map((opt, i) => {
 					const isSel = sel.selected.has(i);
-					const letter = displayedOptionLetter(qd.optionOrder, i + 1);
+					const letter = optionLetter(i);
 					return (
 						<button
 							key={opt.value}
@@ -967,7 +1149,7 @@ function QuestionDockForm({
 					<button
 						type="button"
 						onClick={() =>
-							setSel((prev) => ({ ...prev, selected: new Set(), otherSelected: false, dontKnow: !prev.dontKnow }))
+							applySelection((prev) => ({ ...prev, selected: new Set(), otherSelected: false, dontKnow: !prev.dontKnow }))
 						}
 						data-kbdrow={optionCount}
 						aria-pressed={sel.dontKnow}
@@ -1026,10 +1208,10 @@ function QuestionDockForm({
 							singleLine
 							value={other}
 							onValueChange={(value) => {
-								setOther(value);
+								applyOther(value);
 								// Typing selects the row — displacing in
 								// single-select, alongside the siblings in multi.
-								setSel((prev) => (prev.otherSelected ? prev : toggleOther(selectMode, prev)));
+								applySelection((prev) => (prev.otherSelected ? prev : toggleOther(selectMode, prev)));
 							}}
 							onKeyDown={(e) => {
 								if (!isInteractionScopeEligible(e.currentTarget, controller)) return;
@@ -1044,7 +1226,7 @@ function QuestionDockForm({
 									e.preventDefault();
 									e.stopPropagation();
 									e.currentTarget.blur();
-									setKbdIdx(optionCount);
+									walkTo(optionCount);
 								}
 									// Enter submits directly (owner, keyboard round 2026-10-06):
 									// the custom answer is a single-line input — no newline
@@ -1069,7 +1251,7 @@ function QuestionDockForm({
 	);
 
 	return (
-		<div ref={rootRef} data-testid="question-dock" data-question-layout={columns ? "columns" : "stacked"} className="relative">
+		<div ref={rootRef} data-testid="question-dock" data-answer-panes="" data-question-layout={columns ? "columns" : "stacked"} className="relative">
 			{/* ONE subtree for both arrangements (identity is what keeps focus,
 			    the Other caret, scroll positions and an active drag across a
 			    layout switch): only classes and attributes change.
@@ -1085,6 +1267,7 @@ function QuestionDockForm({
 			    morphs the answer column is never clipped. */}
 			<div
 				data-dock-height-region={columns ? "" : undefined}
+				data-question-and-options=""
 				data-dock-scroll-area={columns ? undefined : ""}
 				data-session-find-root=""
 				data-testid={columns ? "question-columns" : undefined}
@@ -1092,12 +1275,13 @@ function QuestionDockForm({
 				style={columns ? { gridTemplateColumns: `minmax(0, 1fr) ${columns.answer}px` } : undefined}
 			>
 				<div
+					data-answer-prompt=""
 					data-dock-scroll-area={columns ? "" : undefined}
 					className={columns ? cn("max-h-[var(--dock-max-h,55dvh)] min-w-0 overflow-y-auto", QUESTION_COLUMN_PAD) : "contents"}
 				>
 					{questionPart}
 				</div>
-				<div className={columns ? cn("max-h-[var(--dock-max-h,55dvh)] min-h-0 min-w-0", ANSWER_COLUMN_FRAME) : "contents"}>
+				<div data-answer-options="" className={columns ? cn("max-h-[var(--dock-max-h,55dvh)] min-h-0 min-w-0", ANSWER_COLUMN_FRAME) : "contents"}>
 					<div
 						data-dock-scroll-area={columns ? "" : undefined}
 						className={columns ? cn("flex min-h-0 flex-col overflow-y-auto", ANSWER_OPTIONS_PAD) : "contents"}
@@ -1108,13 +1292,12 @@ function QuestionDockForm({
 				</div>
 			</div>
 
-			{/* The learner's half of the dock — a composer TWIN: a labeled, bordered
-			    field with Submit docked inside, exactly like the chat composer's
-			    send. Select modes get "Your thinking" (Enter makes a newline — it
-			    is for dumping, soon dictated; the button submits); text mode
-			    keeps "Your answer" with Enter-to-submit. */}
+			{/* Native fields submit on Enter, while the voice notebook
+			    has its own editing shortcuts. */}
 			<form
+				data-answer-editor=""
 				className="border-t border-border/60 p-1.5"
+				{...edit.controls}
 				onSubmit={(e) => {
 					e.preventDefault();
 					submit();
@@ -1124,16 +1307,70 @@ function QuestionDockForm({
 					data-testid={qd.mode === "text" ? "answer-field" : "thinking-field"}
 					className="rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
 				>
-					<div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-						{qd.mode === "text" ? "Your answer" : "YOUR THINKING"}
-					</div>
-					{qd.mode === "text" ? (
+					<VoiceField kind={qd.mode === "text" ? "answer" : "choice"}
+						fieldLabel={toolName === "explain" ? "Your answer · Show your work" : qd.mode === "text" ? "Your answer" : "YOUR THINKING"}
+						onEditingChange={edit.change}
+						questionText={qd.question}
+						freeResponse={toolName === "explain"}
+						enabled={dictationClaim}
+						value={qd.mode === "text" ? text : thinking}
+						version={JSON.stringify([toolCallId, [...sel.selected], sel.dontKnow, sel.otherSelected, other, confidence])}
+						onChange={value => {
+							if (qd.mode === "text") { answerTextRef.current = value; setText(value); }
+							else { thinkingTextRef.current = value; setThinking(value); }
+						}}
+						onSubmit={submit}
+						{...(isValidSelectQuestion ? { onSubmitChoice: submitChoice, choiceLabels: qd.options.map(option=>option.label) } : {})}
+						canSubmit={() => !compactionRunning && !preparing && canSubmitNow()}
+						onAction={action => {
+							if (qd.mode === "text") return;
+							if (action.type === "choose") {
+								const targets = action.indices?.length ? action.indices : [action.index];
+								if (targets.some((idx) => !Number.isInteger(idx) || idx < 0 || !qd.options[idx])) {
+									return "That option isn’t on this question.";
+								}
+								if (!action.remove && selectMode === "single-select" && targets.length > 1) {
+									return "This question only accepts one option.";
+								}
+								if (action.confidence !== undefined) {
+									const error = confidenceError(action.confidence);
+									if (error) return error;
+									applyConfidence(action.confidence);
+								}
+								applySelection(prev => {
+									let next = prev;
+									for (const idx of targets) {
+										if (next.selected.has(idx) !== action.remove) continue;
+										if (action.remove && selectMode === "single-select") next = emptyDockSelection();
+										else next = toggleOption(selectMode, next, idx);
+									}
+									return next;
+								});
+								walkTo(targets[targets.length - 1]!);
+								const labels = targets.map((idx) => optionLetter(idx) ?? String(idx + 1)).join(", ");
+								return (action.remove ? "Removed " : "Selected ") + labels +
+									(action.confidence === undefined ? "" : " · Confidence " + action.confidence + "%");
+							}
+							if (kind !== "quiz") return;
+							if (action.type === "unknown") {
+								applySelection({ ...emptyDockSelection(), dontKnow: true });
+								setKbdIdx(null);
+								setScrollRequest({ target: optionCount });
+								return "Selected “I don’t know”.";
+							}
+							if (action.type === "confidence") {
+								if (formValues.current.sel.dontKnow) return "Choose an option before setting confidence.";
+								const error = confidenceError(action.percent);
+								if (error) return error;
+								applyConfidence(action.percent);
+								setScrollRequest({ target: "confidence" });
+								return "Confidence " + action.percent + "%";
+							}
+						}}>
+					{input => qd.mode === "text" ? (
 						<PathInput
-							value={text}
-							onValueChange={(value) => {
-								answerTextRef.current = value;
-								setText(value);
-							}}
+							placeholder={toolName === "explain" ? "Explain your reasoning and show your work…" : "Type your answer…"}
+							{...input}
 							onKeyDown={(e) => {
 								if (!isInteractionScopeEligible(e.currentTarget, controller)) return;
 								// Esc ends dictation (the dictate decisions: click-again
@@ -1153,17 +1390,13 @@ function QuestionDockForm({
 									submit();
 								}
 							}}
-							placeholder="Type your answer…"
 							className="field-sizing-content lh-input max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
 						/>
 					) : (
 						<PathInput
 							ref={thinkingRef}
-							value={thinking}
-							onValueChange={(value) => {
-								thinkingTextRef.current = value;
-								setThinking(value);
-							}}
+							placeholder="Why this answer? Whatever comes to mind."
+							{...input}
 							onKeyDown={(e) => {
 								if (!isInteractionScopeEligible(e.currentTarget, controller)) return;
 								// Esc ends dictation (the dictate decisions: click-again
@@ -1184,7 +1417,6 @@ function QuestionDockForm({
 									submit();
 								}
 							}}
-							placeholder="Why this answer? Whatever comes to mind."
 							className={cn(
 								"field-sizing-content lh-input max-h-48 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground/70",
 								// Phase-scaled prominence: teaching invites depth,
@@ -1193,13 +1425,19 @@ function QuestionDockForm({
 							)}
 						/>
 					)}
-					<div className="flex items-center justify-between gap-2 p-1">
-						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
-								{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
-						</span>
+					</VoiceField>
+					<div data-answer-footer="" className="flex items-center justify-between gap-2 p-1">
+						<div className="min-w-0 pl-1.5 text-xs text-muted-foreground">
+							{kind === "quiz" && <output data-choice-summary="" aria-live="polite">
+								{sel.dontKnow ? "I don’t know" : sel.selected.size > 0
+									? "Selected " + [...sel.selected].sort((a,b) => a-b).map(i => optionLetter(i) ?? String(i+1)).join(", ") + " · " + confidence + "%"
+									: ""}
+							</output>}
+							<span aria-hidden>{compactionRunning ? "compacting session…" : edit.pending ? "Waiting for your edit" : edit.hint ?? "↵ submits · ⇧↵ newline"}</span>
+						</div>
 						<Button
 							type="submit"
-							disabled={!canSubmit || compactionRunning || preparing}
+							disabled={!canSubmit || compactionRunning || preparing || edit.pending}
 							className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium"
 						>
 							Submit answer

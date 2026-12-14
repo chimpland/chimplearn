@@ -7,6 +7,8 @@ const path = require("node:path");
 
 const PRESET_APPEARANCE = {
 	default: { mode: "dark", background: "#141414" },
+	chimpland: { mode: "dark", background: "#000000" },
+	"chimpland-paper": { mode: "light", background: "#f6f1e7" },
 	"catppuccin-latte": { mode: "light", background: "#eff1f5" },
 	"catppuccin-frappe": { mode: "dark", background: "#303446" },
 	"catppuccin-macchiato": { mode: "dark", background: "#24273a" },
@@ -41,11 +43,11 @@ function serverDataDir({ devUrl, env, packagedDataDir, repoRoot }) {
 	return env.LH_DATA_DIR ? path.resolve(env.LH_DATA_DIR) : path.join(repoRoot, "data");
 }
 
-function readAppearance(dataDir) {
+function readAppearance(dataDir, chimplearn = false) {
 	let a;
 	try { a = JSON.parse(fs.readFileSync(path.join(dataDir, "settings.json"), "utf8"))?.appearance; }
 	catch { /* absent/corrupt record = factory */ }
-	const id = typeof a?.theme === "string" ? a.theme : undefined;
+	const id = typeof a?.theme === "string" ? a.theme : chimplearn ? "chimpland" : undefined;
 	let theme = Object.hasOwn(PRESET_APPEARANCE, id) ? PRESET_APPEARANCE[id] : PRESET_APPEARANCE.default;
 	if (typeof id === "string" && id.length <= 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) && !Object.hasOwn(PRESET_APPEARANCE, id)) {
 		try {

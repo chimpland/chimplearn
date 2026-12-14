@@ -4,9 +4,12 @@ import { useCallback, useEffect, useState } from "react";
 import type { ModelCatalogRefreshResponse, ModelCatalogResponse } from "@/src/core";
 import { onSettingsSaved } from "@/components/settings-signal";
 
+/** Only the idle picker read can defer discovery. Plugins always request a full catalog. */
+export type PickerCatalog = ModelCatalogResponse & { chatGPTDiscoveryDeferred?: boolean };
+
 // Shared stale-while-revalidate catalog. Metadata refreshes retain the last
 // good snapshot; connection changes clear selectable models immediately.
-let catalogCache: ModelCatalogResponse | undefined;
+let catalogCache: PickerCatalog | undefined;
 let catalogError = false;
 let catalogInflight: Promise<void> | undefined;
 let catalogGeneration = 0;
@@ -14,14 +17,14 @@ let stopCatalogSignals: (() => void) | undefined;
 const catalogReaders = new Set<() => void>();
 const publishCatalog = () => { for (const reader of catalogReaders) reader(); };
 
-function fetchCatalog(revalidate = false): void {
+function fetchCatalog(revalidate = false, discover = false): void {
 	if (revalidate) { catalogGeneration++; catalogInflight = undefined; }
 	if (catalogInflight) return;
 	const generation = catalogGeneration;
 	catalogError = false;
 	publishCatalog();
-	catalogInflight = fetch("/api/models")
-		.then((r) => { if (!r.ok) throw new Error(`catalog request failed: ${r.status}`); return r.json() as Promise<ModelCatalogResponse>; })
+	catalogInflight = fetch("/api/models", discover ? {headers:{"x-learnharness-discover-models":"1"}} : undefined)
+		.then((r) => { if (!r.ok) throw new Error(`catalog request failed: ${r.status}`); return r.json() as Promise<PickerCatalog>; })
 		.then((c) => {
 			if (generation === catalogGeneration) { catalogCache = c; catalogError = false; publishCatalog(); }
 		})
@@ -51,7 +54,7 @@ export async function refreshRemoteModelCatalog() {
 	return outcome;
 }
 
-export function useModelCatalog(): { catalog: ModelCatalogResponse | undefined; failed: boolean; refresh: () => void } {
+export function useModelCatalog(pickerOpen = false): { catalog: PickerCatalog | undefined; failed: boolean; refresh: () => void } {
 	const [snapshot, setSnapshot] = useState(() => ({ catalog: catalogCache, failed: catalogError }));
 	useEffect(() => {
 		const first = catalogReaders.size === 0;
@@ -69,6 +72,9 @@ export function useModelCatalog(): { catalog: ModelCatalogResponse | undefined; 
 		read();
 		return () => { catalogReaders.delete(read); if (!catalogReaders.size) { stopCatalogSignals?.(); stopCatalogSignals = undefined; } };
 	}, []);
-	const refresh = useCallback(() => fetchCatalog(true), []);
+	const refresh = useCallback(() => fetchCatalog(true, true), []);
+	useEffect(() => {
+		if (pickerOpen && snapshot.catalog?.chatGPTDiscoveryDeferred) refresh();
+	}, [pickerOpen, snapshot.catalog?.chatGPTDiscoveryDeferred, refresh]);
 	return { ...snapshot, refresh };
 }

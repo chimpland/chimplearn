@@ -208,6 +208,10 @@ export function createAcpFrontendAgent(
 					let textIndex: number | null = null;
 					let latestContextWindow: number | undefined;
 					let stoppedForQuestion = false;
+					const stopAtQuestionBoundary = () => {
+						stoppedForQuestion = true;
+						if (activeClient && activeSessionId) activeClient.notify("session/cancel", {sessionId: activeSessionId});
+					};
 					let unsubscribeUpdate: (() => void) | null = null;
 					let liveSession: LiveAcpChatSession | null = null;
 					let reusedSession = false;
@@ -256,8 +260,8 @@ export function createAcpFrontendAgent(
 					};
 
 					const mcpCallbacks = {
-						onToolStart: (toolCallId: string, toolName: string, args: JsonObject) => {
-							if (stoppedForQuestion) return;
+						onToolStart: (toolCallId: string, toolName: string, args: JsonObject, signal: AbortSignal) => {
+							if (stoppedForQuestion) return {block: true, reason: "The turn has ended."};
 							const msg = ensureAssistantMessage();
 							const call: ToolCall = {
 								type: "toolCall",
@@ -269,16 +273,18 @@ export function createAcpFrontendAgent(
 							emit({ type: "message_update", message: msg, assistantMessageEvent: { type: "toolcall_end", contentIndex: msg.content.length - 1, toolCall: call, partial: msg } });
 							flushAssistantMessage("toolUse");
 							emit({ type: "tool_execution_start", toolCallId, toolName, args });
+							// ACP owns the loop, so pi will not invoke the teacher's
+							// post-miss rule itself. Include this call's visible text.
+							if (toolName === "quiz" || toolName === "explain") {
+								return target.beforeToolCall?.({assistantMessage: msg, toolCall: call, args, context: state}, signal);
+							}
 						},
 						onToolEnd: (toolCallId: string, toolName: string, result: AgentToolResult<unknown>, isError: boolean) => {
 							if (stoppedForQuestion) return;
 							emit({ type: "tool_execution_end", toolCallId, toolName, result, isError });
 							const isQuestionPose = !isError && ((QUESTION_TOOLS as readonly string[]).includes(toolName) || toolName === "problem");
 							if (isQuestionPose) {
-								stoppedForQuestion = true;
-								if (activeClient && activeSessionId) {
-									activeClient.notify("session/cancel", { sessionId: activeSessionId });
-								}
+								stopAtQuestionBoundary();
 								return;
 							}
 							const toolResultMsg: ToolResultMessage = {
@@ -293,6 +299,9 @@ export function createAcpFrontendAgent(
 							state.messages.push(toolResultMsg as AgentMessage);
 							emit({ type: "message_start", message: toolResultMsg });
 							emit({ type: "message_end", message: toolResultMsg });
+							// Close a repeatedly rejected check only after its error
+							// has resolved the call in the learner's transcript.
+							if (isError && result.terminate) stopAtQuestionBoundary();
 						},
 					};
 

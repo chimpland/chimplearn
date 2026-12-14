@@ -40,8 +40,9 @@ export function applyExpandByDefault(kind: DisclosureKind, open: boolean): void 
 	setAll(kind, open);
 }
 
-export function useDisclosure(kind: DisclosureKind) {
-	const expandByDefault = useAppearance().appearance.expandByDefault[kind];
+export function useDisclosure(kind: DisclosureKind, openOnMiss = false) {
+	const { appearance, delta } = useAppearance();
+	const expandByDefault = delta?.expandByDefault?.[kind] ?? (openOnMiss || appearance.expandByDefault[kind]);
 	const [open, setOpen] = useState(() => kindOpen(kind, expandByDefault));
 	useEffect(() => {
 		const subscribed = listeners[kind];

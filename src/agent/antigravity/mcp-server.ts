@@ -2,7 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import * as http from "node:http";
 import type { AddressInfo } from "node:net";
 
-import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
+import type { AgentTool, AgentToolResult, BeforeToolCallResult } from "@earendil-works/pi-agent-core";
 import type { ImageContent, JsonObject, TextContent } from "@earendil-works/pi-ai";
 import type { CallToolResult, Tool as McpTool } from "@modelcontextprotocol/sdk/types.js";
 
@@ -19,7 +19,8 @@ export type AcpMcpServerConfig = {
 };
 
 export type DirectMcpCallbacks = {
-	onToolStart?: (toolCallId: string, toolName: string, args: JsonObject) => void;
+	onToolStart?: (toolCallId: string, toolName: string, args: JsonObject, signal: AbortSignal) =>
+		BeforeToolCallResult | void | Promise<BeforeToolCallResult | undefined>;
 	onToolEnd?: (toolCallId: string, toolName: string, result: AgentToolResult<unknown>, isError: boolean) => void;
 };
 
@@ -166,17 +167,24 @@ export async function createDirectMcpServer(
 				if (!res.writableEnded) controller.abort();
 			});
 
-			activeCallbacks?.onToolStart?.(toolCallId, name, args);
-
+			// A warm session changes handlers between turns. Settle a call
+			// on the same owner that started it, including policy refusals.
+			const owner = activeCallbacks;
 			try {
-				const result = await tool.execute(toolCallId, args, controller.signal);
-				activeCallbacks?.onToolEnd?.(toolCallId, name, result, false);
+				const decision = await owner?.onToolStart?.(toolCallId, name, args, controller.signal);
+				controller.signal.throwIfAborted();
+				const result: AgentToolResult<unknown> = decision?.block
+					? {content: [{type: "text", text: decision.reason ?? "Tool call declined."}],
+						details: null, isError: true, terminate: decision.terminate}
+					: await tool.execute(toolCallId, args, controller.signal);
+				const isError = result.isError === true;
+				owner?.onToolEnd?.(toolCallId, name, result, isError);
 				sendJson(res, 200, {
 					jsonrpc: "2.0",
 					id,
 					result: {
 						content: result.content.map(toMcpContent),
-						isError: false,
+						isError,
 					} satisfies CallToolResult,
 				});
 			} catch (error) {
@@ -185,7 +193,7 @@ export async function createDirectMcpServer(
 					content: [{ type: "text", text: message }],
 					details: null,
 				};
-				activeCallbacks?.onToolEnd?.(toolCallId, name, errorResult, true);
+				owner?.onToolEnd?.(toolCallId, name, errorResult, true);
 				sendJson(res, 200, {
 					jsonrpc: "2.0",
 					id,

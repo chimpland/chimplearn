@@ -26,7 +26,7 @@ import {
 	teachQuizToolFor,
 	type TeacherToolContext,
 } from "../src/agent/tools.ts";
-import { TOGGLEABLE_TOOLS } from "../src/core/pending.ts";
+import { questionMode, TOGGLEABLE_TOOLS } from "../src/core/pending.ts";
 import { jobStore } from "../src/store/jobs.ts";
 import { probeQuizInputSchema, quizInputObject, quizInputProblems } from "../src/core/question-core.ts";
 import { chatStore } from "../src/store/chats.ts";
@@ -90,6 +90,20 @@ const problemLines = (r?: AgentToolResult<{ tool: string; problems: string[] }>)
 	r?.details.problems ?? [];
 
 describe("teachQuizToolFor: the dynamic plan-nodeId validation (position signal)", () => {
+	it("rejects blank or answer-bearing prompts and a contradictory free response before display", async () => {
+		const chatId = newChat("Synthetic evidence");
+		chatStore.saveTree(chatId, { nodes:[{id:"arith",title:"Arithmetic"}], edges:[], version:1 });
+		const quiz = teachQuizToolFor({chatId, chatStore});
+		const explain = teachExplainToolFor({chatId, chatStore});
+		const frq = { question:validQuiz.question, type:"check", nodeId:"arith", correctAnswer:"4" };
+		for (const bad of [{details:"The correct answer is 4."}, {question:"   "}, {details:"You chose B."}]) {
+			assert.equal((await boundaryParse(quiz, {...validQuiz,...bad})).success, false);
+			assert.equal((await boundaryParse(explain, {...frq,...bad})).success, false);
+		}
+		assert.equal((await boundaryParse(quiz, {...validQuiz, explanation:" "})).success, false);
+		assert.equal((await boundaryParse(explain, {...frq,correctAnswer:"The answer is 5."})).success, false);
+		assert.equal((await boundaryParse(explain, frq)).success, true);
+	});
 	it("accepts a nodeId that matches a node of the session's tree", async () => {
 		const chatId = newChat("NodeId: valid");
 		chatStore.saveTree(chatId, {
@@ -260,6 +274,38 @@ describe("quiz tool descriptions carry the complete, phase-correct example", () 
 // ─── tool availability (2026-09 settings seam) ───────────────────────────────
 
 describe("tool toggles (core/pending.ts + factories)", () => {
+	it("keeps Chimplearn mixed by default and honors explicit choices without changing LearnHarness", () => {
+		assert.equal(questionMode({}, true), "mixed");
+		assert.equal(questionMode({ explain: false }, true), "mixed");
+		assert.equal(questionMode({ mixedQuestions: false }, true), "choice");
+		assert.equal(questionMode({ explain: true }, true), "free");
+		assert.equal(questionMode({ mixedQuestions: true }, false), "mixed");
+		assert.equal(questionMode({}, false), "choice");
+		const chatId = newChat("Mixed tools");
+		const ctx = { chatId, chatStore, jobStore, spawn: () => {}, deliver: () => {} };
+		const tools = { mixedQuestions: true, explain: false, demo: false };
+		const teacher = createTeacherTools(ctx, tools);
+		const prober = createProberTools(ctx, tools);
+		assert.ok(teacher.quiz && teacher.explain && !teacher.demo && !teacher.recall);
+		assert.ok(prober.probe && prober.recall && !prober.quiz && !prober.explain);
+	});
+
+	it("allows either format for a teaching check while retaining plan and grading validation", async () => {
+		const chatId = newChat("Mixed repair");
+		chatStore.saveTree(chatId, { nodes: [{ id: "arith", title: "Arithmetic" }], edges: [], version: 1 });
+		const ctx = { chatId, chatStore, jobStore, spawn: () => {} };
+		const mixed = createTeacherTools(ctx, { mixedQuestions: true });
+		const short = { type: "check", nodeId: "arith", question: "Why is the sum even?", correctAnswer: "Both terms are even." };
+		assert.equal((await boundaryParse(mixed.quiz!, { ...validQuiz, type: "predict" })).success, true);
+		assert.equal((await boundaryParse(mixed.quiz!, validQuiz)).success, true);
+		assert.equal((await boundaryParse(mixed.explain!, short)).success, true);
+		assert.equal((await boundaryParse(mixed.explain!, { ...short, correctAnswer: "" })).success, false);
+		for (const [tool, input] of [[mixed.quiz!, validQuiz], [mixed.explain!, short]] as const) {
+			const rejected = await boundaryParse(tool, { ...input, nodeId: "unknown" });
+			assert.match(problemLines(rejected.error).join(" "), /matches no node/);
+		}
+	});
+
 	it("TOGGLEABLE_TOOLS: the sub-agent dispatch tools; quiz/ask/read stay off the list", () => {
 		// THE DEFINITIVE vocabulary (adjudicated with the user 2026-09-19, P2
 		// reconciliation): the job tools only. quiz/ask_user_question are

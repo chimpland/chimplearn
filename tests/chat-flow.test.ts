@@ -1296,6 +1296,156 @@ describe("background-turn runner (owner ruling 2026-09-25: every turn is a serve
 
 // ─── the explain mechanic end-to-end (free-recall, owner 2026-09-27) ───────
 
+it("Chimplearn returns a silent follow-up to the tutor until the missed step is visible", async () => {
+	const prior = process.env.LH_CHIMPLEARN;
+	process.env.LH_CHIMPLEARN = "1";
+	const chat = createConfiguredChat("Synthetic missed check");
+	createdChats.push(chat.id);
+	const follow = { ...QUIZ_INPUT, question: "Which planet orbits immediately inside Earth’s orbit?",
+		correctAnswer: "Venus", explanation: "Venus is between Mercury and Earth." };
+	const { engine, calls } = scriptedTeacher(cs => [
+		() => fauxAssistantMessage([fauxText("Orbits grow larger as we travel outward from the Sun."), fauxToolCall("quiz", QUIZ_INPUT, { id:"call-1" })], { stopReason:"toolUse" }),
+		() => fauxAssistantMessage([fauxThinking("Mercury comes before Mars."), fauxToolCall("quiz", follow, { id:"silent" })], { stopReason:"toolUse" }),
+		ctx => {
+			cs.push(ctx.messages.map(m => JSON.stringify(m.content)));
+			return fauxAssistantMessage([fauxText("Mars is outside Earth's orbit. Start at the Sun and trace outward to Mercury, then Venus, then Earth."),
+				fauxToolCall("quiz", follow, { id:"after-repair" })], { stopReason:"toolUse" });
+		},
+	]);
+	try {
+		await drainTurn(post(chat.id, { type:"text", text:"Teach planetary orbits." }), agentFactory(engine));
+		const answer = { ...gradedAnswer(QUIZ_INPUT, ["Mars"]), questionType: "check", confidence: 95 };
+		await drainTurn(post(chat.id, { type:"answer", toolCallId:"call-1", answer }), agentFactory(engine));
+		assert.equal(danglingQuestionOf(chatStore.getChat(chat.id)!.messages)?.toolCallId, "after-repair");
+		assert.match(calls[0]!.at(-1)!, /missing step/);
+	} finally {
+		if (prior === undefined) delete process.env.LH_CHIMPLEARN;
+		else process.env.LH_CHIMPLEARN = prior;
+	}
+});
+
+for (const verdicts of [["Incorrect.", "Try again!"], ["Not quite — try again.", "You’re right!"], ["The correct answer was B.", "Yes."]]) {
+	it("Chimplearn blocks verdict-only checks after a miss, including " + verdicts[0], async () => {
+		const prior = process.env.LH_CHIMPLEARN;
+		process.env.LH_CHIMPLEARN = "1";
+		const chat = createConfiguredChat("No explanation");
+		createdChats.push(chat.id);
+		const {engine} = scriptedTeacher(()=>[
+			() => fauxAssistantMessage([fauxToolCall("quiz", QUIZ_INPUT, {id:"call-1"})],{stopReason:"toolUse"}),
+			...verdicts.map((text,i)=>()=>fauxAssistantMessage([
+				fauxText(text), fauxToolCall("quiz", QUIZ_INPUT, {id:"silent-"+i}),
+			],{stopReason:"toolUse"})),
+			() => fauxAssistantMessage([fauxText("Unbounded loop.")]),
+		]);
+		try {
+			await drainTurn(post(chat.id,{type:"text",text:"Planet order"}),agentFactory(engine));
+			const answer = {...gradedAnswer(QUIZ_INPUT,["Mars"]), questionType:"check"};
+			await drainTurn(post(chat.id,{type:"answer", toolCallId:"call-1",answer}), agentFactory(engine));
+			const messages = chatStore.getChat(chat.id)!.messages;
+			assert.ok(!danglingQuestionOf(messages));
+			assert.equal(messages.filter(m=>m.role==="toolResult" && m.isError && m.toolName==="quiz").length,2);
+			assert.doesNotMatch(JSON.stringify(messages),/Unbounded loop/);
+		} finally {
+			if (prior === undefined) delete process.env.LH_CHIMPLEARN;
+			else process.env.LH_CHIMPLEARN = prior;
+		}
+	});
+}
+
+it("Chimplearn permits reteaching and short checks after a guess, repeated misses and a partial FRQ", async () => {
+	const prior = process.env.LH_CHIMPLEARN;
+	process.env.LH_CHIMPLEARN = "1";
+	const chat = createConfiguredChat("Test mixed teaching");
+	createdChats.push(chat.id);
+	const check = {
+		...QUIZ_INPUT,
+		question: "Which orbit is entirely outside Earth's orbit?",
+		correctAnswer: "Mars",
+		explanation: "Mars orbits farther from the Sun than Earth does.",
+	};
+	const retry = {
+		...QUIZ_INPUT,
+		question: "Which planet cannot pass between Earth and the Sun?",
+		correctAnswer: "Mars",
+		explanation: "Only orbits inside Earth's can cross that segment.",
+	};
+	const narrow = { ...check, question: "Which planet stays outside that circle?" };
+	const task = {
+		nodeId: "planet-order", type: "check",
+		question: "(a) Rank the planets by distance from the Sun. (b) Justify which can transit the Sun as seen from Earth.",
+		correctAnswer: "(a) Mercury, Venus, Earth, Mars in increasing order among these four. 1 point. (b) The orbits of Mercury and Venus lie inside Earth's orbit, so each can pass between Earth and the Sun. 2 points.",
+	};
+	const prompts: string[] = [];
+	const { engine, calls } = scriptedTeacher(cs => [
+		() => fauxAssistantMessage([fauxToolCall("quiz", QUIZ_INPUT, { id: "warm" })], { stopReason: "toolUse" }),
+		() => fauxAssistantMessage([fauxToolCall("quiz", check, { id: "verify" })], { stopReason: "toolUse" }),
+		() => fauxAssistantMessage([
+			fauxText("Moving out from the Sun, we reach Mercury, Venus, Earth, then Mars."),
+			fauxToolCall("quiz", retry, { id: "retry" }),
+		], { stopReason: "toolUse" }),
+		() => fauxAssistantMessage([
+			fauxText("Draw Earth's orbit. To get between us and the Sun, a planet must come inside that circle."),
+			fauxToolCall("quiz", narrow, { id: "narrow" }),
+		], { stopReason: "toolUse" }),
+		ctx => {
+			cs.push(ctx.messages.map(m => JSON.stringify(m.content)));
+			return fauxAssistantMessage([fauxToolCall("explain", task, { id: "transfer" })], { stopReason: "toolUse" });
+		},
+		ctx => {
+			cs.push(ctx.messages.map(m => JSON.stringify(m.content)));
+			return fauxAssistantMessage([
+				fauxText("Part A earns 1/1. Part B earns 1/2. An observer can only see a transit when the planet lies on the segment from them to the Sun."),
+				fauxToolCall("explain", {
+					...task, question: "Could someone on Mars ever see Earth cross the Sun? Explain.",
+					correctAnswer: "Yes. Earth's orbit is inside the orbit of Mars, so Earth can pass between Mars and the Sun.",
+				}, { id: "repair" }),
+			], { stopReason: "toolUse" });
+		},
+	]);
+	const factory: Parameters<typeof handleChatRequest>[1] = (opts) => {
+		const agent = createTeacherAgent({ chatId: chat.id, chatStore, jobStore, spawn: () => {} },
+			{ engine, messages: opts.messages, toolToggles: opts.toolToggles });
+		prompts.push(agent.state.systemPrompt);
+		return agent;
+	};
+	try {
+		await drainTurn(post(chat.id, { type: "text", text: "Compare transits of the four inner planets." }), factory);
+		assert.equal(danglingQuestionOf(chatStore.getChat(chat.id)!.messages)?.tool, "quiz");
+		const attempt = async (toolCallId: string, question: typeof QUIZ_INPUT, value: string, next: string) => {
+			const answer = { ...gradedAnswer(question, [value]), questionType: "check", confidence: 50,
+				thinking: toolCallId === "warm" ? "That was a guess." : undefined };
+			await drainTurn(post(chat.id, { type: "answer", toolCallId, answer }), factory);
+			assert.equal(danglingQuestionOf(chatStore.getChat(chat.id)!.messages)?.toolCallId, next);
+		};
+		await attempt("warm", QUIZ_INPUT, "Mercury", "verify");
+		await attempt("verify", check, "Venus", "retry");
+		await attempt("retry", retry, "Mercury", "narrow");
+		await attempt("narrow", narrow, "Mars", "transfer");
+		const pending = danglingQuestionOf(chatStore.getChat(chat.id)!.messages);
+		assert.equal(pending?.tool, "explain");
+		assert.equal(pending?.toolCallId, "transfer");
+		const lastAnswer = JSON.parse(JSON.parse(calls[0]!.at(-1)!)[0].text);
+		assert.equal(lastAnswer.confidence, 50);
+		assert.match(calls[0]!.join(" "), /That was a guess/);
+		assert.doesNotMatch(calls[0]!.join(" "), /requires a free response/);
+		const response = buildAnswer({ id: "transfer", kind: "explain", mode: "text", options: [], question: task.question,
+			committedAnswer: task.correctAnswer, createdAt: new Date().toISOString() },
+		{ text: "Part A. Mercury, Venus, Earth, Mars. Part B. Only Mercury and Venus." }, "explain");
+		await drainTurn(post(chat.id, { type: "answer", toolCallId: "transfer", answer: response }), factory);
+		assert.match(calls[1]!.at(-1)!, /Only Mercury and Venus/);
+		assert.match(calls[1]!.join(" "), /orbits of Mercury and Venus/);
+		assert.match(prompts[0]!, /point rubric by part/);
+		assert.match(prompts[0]!, /same skill/);
+		assert.match(prompts[0]!, /first missing step/);
+		assert.doesNotMatch(prompts[0]!, /make the next check an FRQ/);
+		assert.equal(new Set(prompts).size, 1, "the CLI can retain its prompt across formats");
+		assert.equal(danglingQuestionOf(chatStore.getChat(chat.id)!.messages)?.toolCallId, "repair");
+	} finally {
+		if (prior === undefined) delete process.env.LH_CHIMPLEARN;
+		else process.env.LH_CHIMPLEARN = prior;
+	}
+});
+
 it("explain tool call persists as a pending part; the free-text answer reveals the commitment and reaches the model", async () => {
 	const EXPLAIN_INPUT = {
 		question: "Explain why Mercury is hard to observe.",

@@ -11,7 +11,13 @@ import type { ChatListItem } from "@/src/core";
  *  (a running spinner per row would double-signal them), so busy means
  *  exactly "a teach turn is in flight". */
 export async function GET() {
-	const chats: ChatListItem[] = listChats().map((c) => ({
+	let summaries: ReturnType<typeof listChats>;
+	try {
+		summaries = listChats({strict:true});
+	} catch {
+		return Response.json({error:"Couldn’t read the lesson list."}, {status:503, headers:{"Cache-Control":"no-store"}});
+	}
+	const chats: ChatListItem[] = summaries.map((c) => ({
 		...c,
 		busy: isTurnRunning(c.id),
 		compacting: compactionInFlight(c.id),

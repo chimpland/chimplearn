@@ -279,6 +279,9 @@ for (const result of ["override", "legacy", "http-failure", "network-failure"] a
 test("availability and setup completeness never conflate missing metadata, disconnected providers or saved identities", () => {
 	const body = catalog(false);
 	assert.equal(savedSlotsConfigured(body.slots), true);
+	assert.equal(selectedModelUnavailable({...body,chatGPTDiscoveryDeferred:true},"chatgpt:test"),false);
+	assert.equal(selectedModelUnavailable(body,"chatgpt:test"),true);
+	assert.equal(selectedModelUnavailable({...body,chatGPTDiscoveryDeferred:true},"fixture:test"),true);
 	assert.equal(selectedModelUnavailable(body, `${a.provider}:${a.id}`), true);
 	assert.equal(selectedModelUnavailable(undefined, `${a.provider}:${a.id}`), false);
 	assert.equal(selectedModelUnavailable(body, undefined), false);

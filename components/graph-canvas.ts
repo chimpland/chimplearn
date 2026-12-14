@@ -808,7 +808,13 @@ export class GraphCanvasRenderer {
 
 	setSettings(settings: GraphRenderSettings): void {
 		this.settings = settings;
-		this.geoVersion++; // sizes/wrap width changed → rebuild geometry
+		this.refreshLabelMetrics();
+	}
+
+	/** A face can finish loading after the canvas first measured the labels.
+	 * Rewrap without resetting the camera, simulation, or pending drag. */
+	refreshLabelMetrics(): void {
+		this.geoVersion++;
 		this.markDirty();
 	}
 

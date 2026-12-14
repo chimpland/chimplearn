@@ -86,12 +86,17 @@ export const JOB_TOOLS = ["research", "demo", "visual"] as const;
  *  2026-09). */
 export const TOGGLEABLE_TOOLS = ["research", "demo", "visual", "pdf"] as const;
 
-/** The keys the settings WRITE side accepts in agent.tools: the plain
- *  toggleables PLUS the quizzing-mechanics switch (`explain: true` arms
- *  free-recall quizzing and drops the MC quiz — see quizMechanics in
- *  agent/tools.ts; owner 2026-09-27). `quiz` itself stays unwritable:
- *  mechanics-managed, never individually toggleable. */
-export const WRITABLE_TOOL_KEYS = [...TOGGLEABLE_TOOLS, "explain"] as const;
+/** Question format is a preference, never an individual tool disable. */
+export const WRITABLE_TOOL_KEYS = [...TOGGLEABLE_TOOLS, "explain", "mixedQuestions"] as const;
+
+export type QuizMechanic = "mixed" | "choice" | "free";
+
+/** Old settings have no mixed switch. Preserve an explicit free-recall
+ * preference and leave ordinary LearnHarness installations unchanged. */
+export function questionMode(tools?: EnabledTools, chimplearn = false): QuizMechanic {
+	if (tools?.mixedQuestions ?? (chimplearn && tools?.explain !== true)) return "mixed";
+	return tools?.explain === true ? "free" : "choice";
+}
 
 /** The resolved settings → factory seam shape (Platform wires chat-handler
  *  to pass this through from the settings record; storage and defaults are
@@ -192,5 +197,3 @@ export function streamingToolActivity(messages: UIMessage[]): string | null {
 	}
 	return null;
 }
-
-

@@ -56,6 +56,7 @@ async function fixture(language: "pl" | "en" = "pl", delayedRead?: Promise<Respo
 		reads: 0,
 		active: false,
 		captures: 0,
+		tokenRequests: 0,
 		stops: 0,
 		appends: [] as string[],
 		claimed: undefined as ((text: string) => void) | undefined,
@@ -72,7 +73,7 @@ async function fixture(language: "pl" | "en" = "pl", delayedRead?: Promise<Respo
 		WebSocket: Socket, AudioContext: AudioGraph, AudioWorkletNode: Worklet,
 		IS_REACT_ACT_ENVIRONMENT: true,
 		fetch: async (url: string, init?: RequestInit) => {
-			if (url === "/api/stt/token") return Response.json({ token: "test-token" });
+			if (url === "/api/stt/token") { state.tokenRequests++; return Response.json({ token: "test-token" }); }
 			if (url === "/api/settings") {
 				state.reads++;
 				if (state.nextRead) { const response = state.nextRead; state.nextRead = undefined; return response; }
@@ -373,4 +374,39 @@ test("microphone permission resolving after unmount immediately stops the late s
 	assert.equal(f.state.stops, 1);
 	assert.equal(Socket.all.length, 0);
 	assert.equal(isDictationActive(), false);
+});
+
+test("a mounted idle recorder makes no cloud speech requests",async()=>{
+	const f=await fixture("en");
+	await f.mount();
+	assert.equal(f.state.tokenRequests,0);
+	assert.equal(f.state.captures,0);
+	assert.equal(Socket.all.length,0);
+});
+
+test("an interrupted live command never completes on a different socket",async()=>{
+	const f=await fixture("en");
+	await f.mount();
+	const finals:string[]=[], ended:(string|undefined)[]=[];
+	f.dictation.claimVoice!({eligible:()=>true,final:t=>finals.push(t),partial(){},end:tail=>ended.push(tail)});
+	await act(async()=>f.dictation.toggle());
+	const first=Socket.all[0]!;
+	await act(async()=>{first.open(); first.final("Submit answer"); first.end(1006);});
+	if (Socket.all[1]) await act(async()=>{
+		Socket.all[1]!.open();
+		Socket.all[1]!.dispatchEvent(Object.assign(new Event("message"),{data:JSON.stringify({
+			type:"Results",is_final:true,speech_final:true,channel:{alternatives:[{transcript:"C."}]},
+		})}));
+	});
+	assert.deepEqual(finals,[]);
+	assert.deepEqual(ended,["Submit answer"]);
+	assert.equal(f.state.stops,1);
+	assert.equal(f.dictation.active,false);
+	assert.match(f.dictation.error ?? "",/lost|interrupt/i);
+	const requests = f.state.tokenRequests;
+	assert.equal(Socket.all.length,1);
+	await act(async()=>f.dictation.toggle());
+	assert.equal(f.state.tokenRequests,requests+1,"restart must not reuse a failed token");
+	await act(async()=>{Socket.all[1]!.open(); Socket.all[1]!.end();});
+	assert.deepEqual(finals,[]);
 });

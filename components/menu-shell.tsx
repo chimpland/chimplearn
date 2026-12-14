@@ -39,6 +39,7 @@ import { InteractionLayerOwner, useInteractionLayer, useInteractionLayers, type 
 
 const GAP = 4; // anchor edge → menu (the bespoke shells' settled 4px)
 const EDGE = 8; // viewport floor the menu never enters
+const MAX_MENU_WIDTH = "calc(100vw - " + 2 * EDGE + "px)";
 const CAP_VH = 0.6; // 60vh — the graph pattern's cap
 const MIN_USABLE = 96; // floor: a shorter cap is an unusable sliver; the
 // cap then overflows the edge instead of crushing the menu
@@ -76,6 +77,7 @@ export function computeMenuPlacement(
 	contentHeight: number,
 	preferredSide: MenuSide,
 	align: MenuAlign,
+	menuWidth = 0,
 ): MenuPlacement {
 	const availDown = viewport.height - EDGE - (rect.bottom + GAP);
 	const availUp = rect.top - GAP - EDGE;
@@ -91,8 +93,10 @@ export function computeMenuPlacement(
 	}
 	const avail = side === "down" ? availDown : availUp;
 	const maxHeight = Math.max(MIN_USABLE, Math.min(CAP_VH * viewport.height, avail));
-	const horizontal: Record<string, number> =
-		align === "right" ? { right: viewport.width - rect.right } : { left: rect.left };
+	// The anchor may be narrower than its menu. Slide just enough to
+	// keep the opposite edge visible, including at large text sizes.
+	const inset = align === "right" ? viewport.width - rect.right : rect.left;
+	const horizontal = { [align]: Math.max(EDGE, Math.min(inset, viewport.width - menuWidth - EDGE)) };
 	const vertical: Record<string, number> =
 		side === "down" ? { top: rect.bottom + GAP } : { bottom: viewport.height - rect.top + GAP };
 	return { side, style: { ...horizontal, ...vertical }, maxHeight };
@@ -155,8 +159,32 @@ export function MenuShell({
 	};
 	const resolvedAnchorRef = useRef<HTMLElement | null>(null);
 	useLayoutEffect(() => { resolvedAnchorRef.current = anchor() as HTMLElement | null; });
+	const returnTo = useRef<HTMLElement | null>(null);
+	const escaped = useRef(false);
+	useLayoutEffect(() => {
+		const active = document.activeElement;
+		if (active && resolvedAnchorRef.current?.contains(active)) returnTo.current = active as HTMLElement;
+	}, []);
 	const originOwner = controller.ownerOf(anchor());
-	const layer = useInteractionLayer({ kind: "popup", enabled: true, rootRef: menuRef, anchorRef: anchorRef ?? resolvedAnchorRef, ownerId: ownerId ?? originOwner?.id, onClose });
+	const layer = useInteractionLayer({
+		kind: "popup", enabled: true, rootRef: menuRef, anchorRef: anchorRef ?? resolvedAnchorRef, ownerId: ownerId ?? originOwner?.id,
+		onClose: reason => {
+			const fromMenu = menuRef.current?.contains(document.activeElement);
+			const result = onClose?.(reason);
+			escaped.current = !!fromMenu && reason === "escape" && result === "closed";
+			return result;
+		},
+	});
+	// Wait until the popup has released its keyboard layer. A new modal
+	// or a deliberate focus move always wins over this return.
+	useLayoutEffect(() => () => {
+		const opener = returnTo.current;
+		if (!escaped.current || !opener) return;
+		const generation = controller.getGeneration(), revision = controller.getFocusRevision();
+		queueMicrotask(() => {
+			if (controller.isElementEligible(opener)) controller.restoreFocus(opener, generation, revision);
+		});
+	}, [controller]);
 	const portal = controller.getPortalContainer(anchor(), ownerId ?? originOwner?.id);
 
 	// Announce open↔close for lockable surfaces (see MENU_OPEN_EVENT).
@@ -231,10 +259,11 @@ export function MenuShell({
 			if (!rect || !menuRef.current) return;
 			const p = computeMenuPlacement(
 				rect,
-				{ width: window.innerWidth, height: window.innerHeight },
+				{ width: window.innerWidth || 0, height: window.innerHeight || 0 },
 				menuRef.current.scrollHeight,
 				preferredSide,
 				align,
+				menuRef.current.offsetWidth,
 			);
 			setPlaced(p);
 		};
@@ -262,7 +291,7 @@ export function MenuShell({
 				ref={menuRef}
 				data-testid={testid}
 				data-lh-menu=""
-				style={{ position: "fixed", left: 0, top: 0, visibility: "hidden" }}
+				style={{ position: "fixed", left: 0, top: 0, visibility: "hidden", maxWidth: MAX_MENU_WIDTH }}
 				className={menuClass}
 			>
 				{children}
@@ -277,7 +306,7 @@ export function MenuShell({
 			data-lh-menu=""
 			tabIndex={-1}
 			onKeyDown={onBodyKeyDown}
-			style={{ position: "fixed", zIndex: INTERACTION_LAYER_Z_BASE + layer.order, ...placed.style, maxHeight: placed.maxHeight, overflowY: "auto" }}
+			style={{ position: "fixed", zIndex: INTERACTION_LAYER_Z_BASE + layer.order, ...placed.style, maxWidth: MAX_MENU_WIDTH, maxHeight: placed.maxHeight, overflowY: "auto" }}
 			// The body is the arrow machine's focus home (input-less menus
 			// land focus here on open) — the focus STAYS, but the browser's
 			// default blue ring around it must not draw (owner, polish

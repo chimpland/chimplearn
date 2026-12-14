@@ -11,7 +11,7 @@ import { PathText } from "@/components/file-path-chip";
 import { cn } from "@/lib/utils";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import type { QuestionAnswerData } from "@/src/core";
-import { answeredOptionLetters, answerForPresentation, parseAskInput, parseQuizInput } from "@/src/core";
+import { answeredOptionLetters, answerForPresentation, parseAskInput, parseExplainInput, parseQuizInput } from "@/src/core";
 import { useAppearance } from "@/components/settings/appearance";
 import { questionCardLabel, questionCardStandIn } from "@/components/question-dock";
 import {
@@ -44,7 +44,9 @@ function scrollParent(el: HTMLElement): HTMLElement | null {
 export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answer: QuestionAnswerData; input?: unknown; toolCallId?: string }) {
 	const answer = answerForPresentation(savedAnswer, input);
 	const optionLetters = answeredOptionLetters(savedAnswer, input);
-	const [whyOpen, setWhyOpen] = useDisclosure("why"); // the tucked explanation (predictions, owner 2026-10-03)
+	const missedCheck = answer.kind === "quiz" && answer.questionType === "check" && answer.tool !== "probe" &&
+		(answer.correct === false || answer.dontKnow);
+	const [whyOpen, setWhyOpen] = useDisclosure("why", missedCheck);
 
 	// ADAPT QUESTION LAYOUT on the record (owner, session-appearance-layout):
 	// an answered question gets two columns exactly when its question card
@@ -143,7 +145,8 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 	// snapshot (what the model sees, compactAnswerForModel) is untouched;
 	// any parse failure or absent input renders exactly the older card.
 	const askInput = answer.kind === "ask" ? parseAskInput(input) : undefined;
-	const parsedDetails = askInput?.details ?? (answer.kind === "quiz" ? parseQuizInput(input)?.details : undefined);
+	const parsedDetails = askInput?.details ?? (answer.kind === "quiz" ? parseQuizInput(input)?.details
+		: isExplain ? parseExplainInput(input)?.details : undefined);
 	const descByIndex = new Map((askInput?.options ?? []).map((o, i) => [i + 1, o.description]));
 
 	return (
@@ -277,7 +280,7 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 				<div className="mt-3 flex items-center gap-3" data-testid="answered-confidence">
 					<ConfidenceRail value={answer.confidence} className="min-w-0 flex-1" />
 					{/* Sized for "100%", shorter values centered (as on the question card). */}
-					<span className="w-[4ch] shrink-0 text-center font-mono text-sm tabular-nums text-muted-foreground">
+					<span className="lh-confidence-value w-[4ch] shrink-0 text-center font-ui text-sm tabular-nums text-muted-foreground">
 						{answer.confidence}%
 					</span>
 				</div>
@@ -306,22 +309,18 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 			    than the option box edges (owner, round 3). Sides flush with everything
 			    else; py-2 stays for vertical air. */}
 			{isQuiz && answer.explanation && (
-				/* The TUCKED explanation — ALL questions (owner, 2026-10-07): the
-				   verdict shows, the explanation sits behind the Why toggle —
-				   viewable, never center stage, unless Appearance → Start
-				   expanded opens it. Identical to the prediction pattern it
-				   generalizes (owner, 2026-10-03). */
-				<div className="mt-2" data-testid="tucked-explanation">
+				<div className="mt-2" data-testid="tucked-explanation" data-missed-check={missedCheck || undefined}>
 					<button
 						type="button"
+						aria-expanded={whyOpen}
 						onClick={() => setWhyOpen((v) => !v)}
 						className="text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
 					>
-						{whyOpen ? "Hide why" : "Why"}
+						{missedCheck ? (whyOpen ? "Hide explanation" : "Show explanation") : whyOpen ? "Hide why" : "Why"}
 					</button>
 					{whyOpen && (
 						<div className="mt-1.5 rounded-lg bg-muted py-2 text-sm text-foreground/50">
-							<span className="font-medium text-muted-foreground">Why: </span>
+							<span className="font-medium text-muted-foreground">{missedCheck ? "Tutor’s explanation" : "Why: "}</span>
 							{/* Keep the first paragraph beside the label, not every paragraph:
 							   later paragraphs must retain their recovered document structure. */}
 							<ToolContentResponse className="inline [&>p:first-child]:inline [&>p:first-child]:m-0">{answer.explanation}</ToolContentResponse>

@@ -113,9 +113,10 @@ describe("desktop standalone payload", () => {
 		} finally { await host.dispose(); fs.rmSync(home, { recursive: true, force: true }); }
 	});
 
-	it("removes traced authoring sources/installers/dev Electron, preserving runtime modules and native binaries", () => {
+	it("removes traced test fixtures, backups, authoring sources, installers and dev Electron, preserving runtime modules and native binaries", () => {
 		withPayload(({ root, write, run }) => {
-			for (const extra of [path.join("dist", "old.app", "nested.dmg"), path.join("node_modules", "electron", "dist", "electron.exe"), path.join("plugins", "rich-code-blocks", "tests", "browser.mjs")]) {
+			const fixtures = ["tests/fixtures/security-tls/key.pem", "tests/fixtures/golden-data/chats/synthetic.json", "backup/Old.app/Contents/synthetic.bin"];
+			for (const extra of [...fixtures, path.join("dist", "old.app", "nested.dmg"), path.join("node_modules", "electron", "dist", "electron.exe"), path.join("plugins", "rich-code-blocks", "tests", "browser.mjs")]) {
 				// BOTH copies exist: curation must not touch the real repo's build/runtime.
 				write(extra);
 				write(path.join(STANDALONE, extra));
@@ -130,6 +131,10 @@ describe("desktop standalone payload", () => {
 			for (const file of runtime) write(path.join(STANDALONE, file));
 			const result = run();
 			assert.equal(result.status, 0, String(result.stderr));
+			for (const name of fixtures) {
+				assert.ok(fs.existsSync(path.join(root, name)), name);
+				assert.equal(fs.existsSync(path.join(root, STANDALONE, name)), false, name);
+			}
 			assert.equal(fs.existsSync(path.join(root, STANDALONE, "dist")), false);
 			assert.equal(fs.existsSync(path.join(root, STANDALONE, "plugins")), false);
 			assert.ok(fs.existsSync(path.join(root, "plugins", "rich-code-blocks", "tests", "browser.mjs")));
