@@ -1,0 +1,46 @@
+name: Upstream sync
+
+on:
+  schedule: [{ cron: "0 9 * * *" }]
+  workflow_dispatch:
+
+concurrency: upstream-sync
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    if: github.repository == 'chimpland/chimplearn'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN }}
+      - name: Sync main and update the sync PR
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          gh repo sync "$GITHUB_REPOSITORY" --branch main
+          pr=$(gh pr list --head sync/upstream --base chimplearn --json number,labels -q '.[0]')
+          if echo "$pr" | grep -q '"needs-agent"'; then echo "An agent is working on the sync PR."; exit 0; fi
+          if out=$(scripts/sync-upstream.sh); then
+            label=""; body="Clean merge of upstream \`main\`. Auto-merges after CI passes."
+          else
+            git merge --abort; label="needs-agent"
+            body=$(printf 'Upstream `main` conflicts with `chimplearn`.\n\nAgent: follow [UPSTREAM.md](../blob/chimplearn/UPSTREAM.md). Run `scripts/sync-upstream.sh`, resolve, check, push `sync/upstream`, then remove the `needs-agent` label.\n\nConflicting files:\n```\n%s\n```' "$out")
+          fi
+          if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/chimplearn)" ] && [ -z "$label" ]; then echo "Already up to date."; exit 0; fi
+          git push -f origin sync/upstream
+          gh label create needs-agent --color D93F0B --description "Sync PR needs conflict resolution" 2>/dev/null || true
+          if [ -z "$pr" ]; then
+            gh pr create --base chimplearn --head sync/upstream --title "Sync upstream LearnHarness" --body "$body"
+          else
+            gh pr edit sync/upstream --body "$body"
+          fi
+          if [ -n "$label" ]; then gh pr edit sync/upstream --add-label needs-agent
+          else gh pr merge sync/upstream --auto --merge; fi
