@@ -22,6 +22,10 @@ iconutil -c icns dist/Chimplearn.iconset -o dist/Chimplearn.icns
 cp dist/Chimplearn.iconset/icon_128x128.png public/chimplearn.png
 npm run build
 node scripts/build-server.mjs
+# The offline smoke test reads this synthetic scan relative to its script.
+# Stage it after tracing so it stays outside the packaged server.
+mkdir -p tests/fixtures
+cp "$root/tests/fixtures/scanned-ccitt.pdf" tests/fixtures/
 node scripts/smoke-server.mjs --isolated --study
 xcrun swiftc -parse-as-library -O -target arm64-apple-macosx26.0 native/VoiceTranscriber.swift -o dist/VoiceTranscriber
 xcrun swiftc -parse-as-library -O -target arm64-apple-macosx26.0 native/StudyPage.swift -o dist/StudyPage
