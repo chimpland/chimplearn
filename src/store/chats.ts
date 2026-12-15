@@ -10,6 +10,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { PATHS } from "../../config.ts";
 import { emit } from "../core/events.ts";
 import type { ChatStore } from "../core/ports.ts";
@@ -90,6 +91,23 @@ function getStoredChat(id: string): StoredChatWithSideResume | null {
 function getChat(id: string): StoredChatRecord | null {
 	const record = getStoredChat(id);
 	return record && publicChat(record);
+}
+
+/** Local lesson import. Commit the tree and its native transcript together,
+ * after validation. Recheck the original snapshot and keep private side data. */
+export function saveImportedLesson(before: ChatRecord | null, draft: ChatRecord): void {
+	const current = getStoredChat(draft.id);
+	if (before) {
+		if (!current || !isDeepStrictEqual(publicChat(current), before) ||
+			!isDeepStrictEqual(draft.messages.slice(0, before.messages.length), before.messages)) {
+			throw new Error("Session changed during import. Review it before retrying.");
+		}
+	} else if (fs.existsSync(chatFile(draft.id))) {
+		throw new Error("Session already exists. Refusing to replace it.");
+	}
+	fs.mkdirSync(PATHS.chats, { recursive: true });
+	writeChat({ ...(current ?? draft), tree: draft.tree, messages: draft.messages, updatedAt: draft.updatedAt }, true);
+	if (!current) emit("chats-changed", {});
 }
 
 /** Read canonical saved records for session evidence, without the list view's

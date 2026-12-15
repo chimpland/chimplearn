@@ -4,7 +4,7 @@
 
 A voice-first physics notebook and tutor for Apple Silicon Macs. Chimplearn is an independent fork of [LearnHarness](https://github.com/amosblomqvist/learnharness). It keeps the upstream teaching, practice and knowledge graph and adds local speech, a calculating notebook and an illustrated Study room.
 
-[Build for Mac](#build-chimplearn-for-mac) · [Voice and keyboard guide](docs/voice.md) · [Study room](docs/study-room.md) · [LearnHarness documentation](docs/README.md)
+[Build for Mac](#build-chimplearn-for-mac) · [Voice and keyboard guide](docs/voice.md) · [Import a lesson](docs/lesson-import.md) · [Study room](docs/study-room.md) · [LearnHarness documentation](docs/README.md)
 
 Start with **The runaway banana**, a read-only sample lesson. It opens once per Mac profile and you can reopen it from **Sample lesson** on Home. All the thinking, answers, worked steps and tutor feedback are examples. Skip it with Escape at any time.
 

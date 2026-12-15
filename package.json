@@ -13,6 +13,7 @@
 	"private": true,
 	"main": "electron/main.cjs",
 	"scripts": {
+		"lesson:import": "tsx scripts/lesson-import.ts",
 		"desktop:voice": "bash scripts/build-voice-mac.sh",
 		"desktop:chimplearn": "bash scripts/build-voice-mac.sh",
 		"dev": "npm run plugins:build-core && npm run plugins:build-authoring && next dev -H localhost",
