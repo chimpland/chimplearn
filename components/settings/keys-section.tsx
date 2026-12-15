@@ -1,4 +1,5 @@
 "use client";
+import { PreferenceLinks, ProviderRetry } from "../voice-preferences";
 /**
  * The Keys section (wave-5 polish, 2026-09-21 — owner design): a MINIMAL
  * key-value table. Provider left, masked key right, no description hints
@@ -356,10 +357,10 @@ function AddProviderRow({
 				className="flex w-full items-center justify-between gap-3 rounded-sm px-1 py-1.5 text-left font-ui text-xs text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
 			>
 				<span>+ Add a provider</span>
-				{addable.length > 0 && <span className="font-mono text-[11px]">{addable.length}</span>}
+				<span aria-hidden="true">▾</span>
 			</button>
 			{open && (
-				<MenuShell
+				<MenuShell restorePicker="trigger" fitViewport
 					anchorRef={anchorRef}
 					testid="add-provider-menu"
 					onClose={() => { setOpen(false); return "closed"; }}
@@ -402,6 +403,7 @@ export function KeysSection({
 	const [statuses, setStatuses] = useState<AuthKeyStatus[] | null>(null);
 	const [providers, setProviders] = useState<ProviderKeyInfo[] | undefined>(undefined);
 	const [loading, setLoading] = useState(true);
+	const [readFailed, setReadFailed] = useState(false);
 	/** The unfolded row (its id), null = all folded. Seeded by the
 	 *  deep-link (initialRow) and re-followed when it retargets. */
 	const [openRow, setOpenRow] = useState<string | null>(initialRow ?? null);
@@ -448,11 +450,16 @@ export function KeysSection({
 
 	const reload = async () => {
 		try {
-			const body = (await fetch("/api/keys").then((r) => r.json())) as KeysResponse;
-			setStatuses(body.keys ?? []);
+			const response = await fetch("/api/keys");
+			if (!response.ok) throw new Error("Provider read failed");
+			const body = await response.json() as KeysResponse;
+			if (!Array.isArray(body.keys)) throw new Error("Missing provider status");
+			setStatuses(body.keys);
 			if (body.providers) setProviders(body.providers);
+			setReadFailed(false);
 		} catch {
-			setStatuses([]);
+			// Keep any existing rows and their draft editors mounted during retries.
+			setReadFailed(true);
 		} finally {
 			setLoading(false);
 		}
@@ -523,8 +530,9 @@ export function KeysSection({
 		return null;
 	}
 
-	if (loading || statuses === null) {
-		return <p className="px-6 py-5 text-xs text-muted-foreground/70">Loading keys…</p>;
+	if (statuses === null) {
+		if (!loading && readFailed) return <ProviderRetry retry={() => { setLoading(true); void reload(); }}/>;
+		return <p role="status" className="px-6 py-5 text-xs text-muted-foreground/70">Loading keys…</p>;
 	}
 
 	const { providerRows, toolRows, unknownRows, addable } = classifyKeys(statuses, providers);
@@ -542,6 +550,8 @@ export function KeysSection({
 
 	return (
 		<div ref={editorScopeRef} className="contents">
+			<PreferenceLinks page="keys"/>
+			{readFailed && <ProviderRetry retry={() => void reload()}/>}
 			<SettingsGroup label="Model API keys" testid="group-provider-keys">
 				{providerRows.map((status) => (
 					<KeyTableRow
@@ -596,7 +606,7 @@ export function KeysSection({
 					/>
 					</div>
 				)}
-				{providers !== undefined && (
+				{providers !== undefined && (addable.length > 0 || !custom?.baseUrl) && (
 					<AddProviderRow
 						addable={custom?.baseUrl ? addable : [...addable, CUSTOM_PROVIDER_INFO]}
 						onPick={(p) => {

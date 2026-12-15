@@ -1,5 +1,7 @@
 "use client";
 
+import { walkPreferences } from "@/components/voice-dialog";
+
 import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { HostDialog } from "@/components/host-dialog";
 import type { ChatDeleteMode, ChatListItem, FolderDeletionScope } from "@/src/core";
@@ -177,7 +179,7 @@ export function DeleteSessionBody({
 			role="dialog"
 			aria-modal="true"
 			aria-label={copy.label}
-			data-testid={copy.testid}
+			data-testid={copy.testid} data-pref-confirm="" onKeyDown={walkPreferences}
 			onClick={(e) => e.stopPropagation()}
 			className="w-[32rem] max-w-[calc(100vw-2rem)] rounded-xl border bg-card p-5 shadow-xl"
 		>

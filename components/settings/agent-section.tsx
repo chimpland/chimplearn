@@ -1,4 +1,5 @@
 "use client";
+import { PreferenceLinks } from "../voice-preferences";
 /**
  * The Agent section (settings-app wave): the THREE MODEL SLOTS, the tool
  * toggles + the search-engine preference, and the prompt override
@@ -77,20 +78,13 @@ import {
 	type SearchEngineId,
 } from "@/src/core";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import { prettyModel } from "@/components/usage-format";
+import { pickerLabel, SLOT_META } from "@/components/voice-picker";
 import { cn } from "@/lib/utils";
 import { SettingsGroup, SettingsRow, SettingsMenuTrigger, SettingsSegmentedControl, Toggle, CommitInput } from "./controls.tsx";
 import { ModelMenuList, ThinkingMenuList } from "./model-menu";
 import { ChatGPTBackgroundAccess } from "./chatgpt-connection";
 import { NativeSubscriptionBackgroundAccess } from "./subscription-connections";
 
-/** One slot's display identity — the tier's roster as the row hint rides
- *  with the resolved default (owner: the hint ALWAYS names the default). */
-const SLOT_META: Record<ModelSlotName, { label: string; roster: string }> = {
-	strong: { label: "Strong", roster: "The main model for your sessions" },
-	cheap: { label: "Cheap", roster: "The assistants that research, build demos, and grade your work" },
-	vision: { label: "Vision", roster: "The assistants that draw and read PDFs" },
-};
 
 /** The job-tool rows (the memory switch carries its own label and help). */
 export const TOGGLE_TOOLS = ["research", "demo", "visual", "pdf"] as const;
@@ -590,6 +584,7 @@ export function AgentSection({
 
 	return (
 		<>
+			<PreferenceLinks page="agent"/>
 			<SettingsGroup label="Models" testid="group-models">
 				<button
 					type="button"
@@ -632,7 +627,7 @@ export function AgentSection({
 							>
 								{slot !== "strong" && <><ChatGPTBackgroundAccess provider={coord?.provider} /><NativeSubscriptionBackgroundAccess provider={coord?.provider} /></>}
 								<MenuTrigger
-									value={modelId ? prettyModel(modelId) : ""}
+									value={modelId ? pickerLabel(catalog, provider, modelId) : ""}
 									hint={modelId ? `${provider}:${modelId}` : undefined}
 									emptyLabel="—"
 									ariaLabel={`${SLOT_META[slot].label} model`}
@@ -663,7 +658,7 @@ export function AgentSection({
 									onClick={() => setOpenMenu(thisMenuOpen === "cache" ? null : { target: slot, kind: "cache" })}
 									widthClass="w-40"
 								/>}
-								{advancedModels && thisMenuOpen === "cache" && <MenuShell
+								{advancedModels && thisMenuOpen === "cache" && <MenuShell restorePicker="trigger" fitViewport
 									preferredSide="down"
 									anchorTestid={`slot-cache-${slot}`}
 									testid={`slot-cache-menu-${slot}`}
@@ -676,7 +671,7 @@ export function AgentSection({
 									}} />
 								</MenuShell>}
 								{thisMenuOpen === "model" && (
-									<MenuShell
+									<MenuShell restorePicker="trigger" fitViewport
 										preferredSide="down"
 											anchorTestid={`slot-model-${slot}`}
 										testid={`slot-model-menu-${slot}`}
@@ -684,6 +679,7 @@ export function AgentSection({
 										menuClass="flex w-[22rem] flex-col rounded-xl border border-border bg-card p-2 text-xs shadow-xl"
 									>
 										<ModelMenuList
+											scope={SLOT_META[slot].label + " model"}
 											models={catalog ?? undefined}
 											effectiveId={modelId}
 											effectiveProvider={provider}
@@ -705,7 +701,7 @@ export function AgentSection({
 									</MenuShell>
 								)}
 								{thisMenuOpen === "thinking" && (
-									<MenuShell
+									<MenuShell restorePicker="trigger" fitViewport
 										preferredSide="down"
 											anchorTestid={`slot-thinking-${slot}`}
 										testid={`slot-thinking-menu-${slot}`}
@@ -894,7 +890,7 @@ export function AgentSection({
 									disabled={!anyKey}
 								/>
 								{open && (
-									<MenuShell
+									<MenuShell restorePicker="trigger" fitViewport
 										preferredSide="down"
 											anchorTestid="search-engine-trigger"
 										testid="search-engine-menu"

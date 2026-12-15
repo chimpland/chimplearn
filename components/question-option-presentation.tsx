@@ -35,11 +35,14 @@ export function QuestionOptionRow({ multiple, selected, highlighted, letter, chi
 export function AnsweredOptionRow({ selected, correct, letter, children, className, ...props }: HTMLAttributes<HTMLDivElement> & {
 	selected: boolean; correct?: boolean; letter?: string; children: ReactNode;
 }) {
-	return <div {...props} className={cn("flex items-center gap-2 rounded-lg border px-3 py-1.5",
+	return <div {...props} data-answer-row="" data-chosen={selected || undefined} className={cn("flex items-center gap-2 rounded-lg border px-3 py-1.5",
 		selected && correct === true && "border-success/60 bg-success/10",
 		selected && correct === false && "border-error/60 bg-error/10",
 		selected && correct === undefined && "border-primary bg-accent",
 		!selected && correct === true && "border-success/40", className)}>
+		{(selected || correct) && <span className="sr-only">
+			{selected ? correct === undefined ? "Selected" : correct ? "Selected, correct" : "Selected, incorrect" : "Correct, unselected"}.{" "}
+		</span>}
 		{letter && <span data-option-letter={letter} className="w-3 shrink-0 text-center text-xs font-medium text-muted-foreground/70">{letter}</span>}
 		{correct !== undefined && <span aria-hidden data-mark={correct ? "check" : selected ? "x" : undefined}
 			className={cn("flex shrink-0 items-center", correct && "text-success", selected && !correct && "text-error")}>

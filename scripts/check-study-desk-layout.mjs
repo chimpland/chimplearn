@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { build } from "esbuild";
 import puppeteer from "puppeteer-core";
+import { captureStudy } from "./study-layout-capture.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const css = readFileSync(join(root, "components/study/study.css"), "utf8");
@@ -119,6 +120,10 @@ try {
 					return issues;
 				},dark);
 				assert.deepEqual(problems,[],phase+" "+width+"×"+height+(dark ? " dark":" light"));
+				if (width===320 && !dark || width===1440 && dark) {
+					await page.$eval(".study-body",node=>node.scrollTop=0);
+					await captureStudy(page,"desk-"+phase.replaceAll(" ","-")+"-"+width);
+				}
 			}
 		}
 	}
@@ -159,6 +164,14 @@ try {
 	await page.keyboard.type("Time = 3 s");
 	await say("Save edits.");
 	await page.waitForFunction(()=>document.querySelector(".desk-lines")?.textContent.includes("Time = 3 s"));
+	await page.focus(".desk-sheet .study-primary");
+	await page.keyboard.press("Enter");
+	await page.waitForFunction(()=>document.activeElement.matches(".desk-round .study-primary"));
+	await page.keyboard.press("Enter");
+	await page.waitForFunction(()=>document.activeElement.matches(".desk-round .study-row .study-primary"));
+	await page.focus(".desk-round .study-quest-head button");
+	await page.keyboard.press("Enter");
+	await page.waitForFunction(()=>document.activeElement.matches(".desk-sheet .study-primary"));
 	assert.deepEqual(await page.evaluate(()=>[window.starts,window.reads,window.sends,window.track.readyState]),[1,1,0,"ended"]);
 	assert.deepEqual(errors,[]);
 	console.log("Desk Coach fits "+sizes.length+" sizes in both themes. Synthetic auto scan, selection, consent, quiz, release and typing passed.");

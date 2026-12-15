@@ -19,7 +19,7 @@
  * button; ↑ or activation returns focus to search.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import type { ModelCatalogEntry } from "@/src/core";
 import { ANTIGRAVITY_PROVIDER, CLAUDE_CODE_PROVIDER, CUSTOM_PROVIDER, fuzzyScore, readingFontStack, subscriptionLabel } from "@/src/core";
@@ -43,7 +43,9 @@ export function ModelMenuList({
 	onPick,
 	footer,
 	vision,
+	scope,
 }: {
+	scope?: string;
 	/** The full catalog — undefined while it loads. */
 	models: ModelCatalogEntry[] | undefined;
 	/** Currently effective id (the row gets the quiet highlight). */
@@ -79,20 +81,32 @@ export function ModelMenuList({
 	const visionItems = vision
 		? models?.filter((m) => m.input.includes("image") || m.provider === CUSTOM_PROVIDER.id)
 		: models;
+	const [filter, setFilter] = useState("");
+	const providers = [...new Set(visionItems?.map(m => m.provider))].sort();
+	const group = providers.includes(filter) ? filter : "";
+	const selected = (m: ModelCatalogEntry) => m.id === effectiveId && (effectiveProvider === undefined || m.provider === effectiveProvider);
 	return (
 		<>
+			{(scope || providers.length > 1) && <div className="pref-model-scope">
+				{scope && <span>{scope}</span>}
+				{providers.length > 1 && <select aria-label="Filter models by provider" value={group} onChange={e => setFilter(e.target.value)}>
+					<option value="">All providers</option>
+					{providers.map(provider => <option key={provider} value={provider}>{subscriptionLabel(provider + ":") ?? provider}</option>)}
+				</select>}
+			</div>}
 			<SearchMenuList
-				items={visionItems}
+				group={group}
+				items={group ? visionItems?.filter(m => m.provider === group) : visionItems}
 				itemKey={(m) => `${m.provider}/${m.id}`}
-				searchTerms={(m) => [m.provider, m.id, m.name]}
+				searchTerms={(m) => [m.provider, m.id, m.name, subscriptionLabel(`${m.provider}:${m.id}`) ?? ""]}
 				compare={(a, b) => a.id.localeCompare(b.id)}
 				prioritize={vision ? (m) => m.input.includes("image") : undefined}
-				isSelected={(m) => m.id === effectiveId && m.provider === (effectiveProvider ?? m.provider)}
+				isSelected={selected}
 				onPick={onPick}
 				searchTestid="model-search"
 				listTestid="model-list"
 				optionTestid={(m) => `model-option-${m.id.replace(/[^a-z0-9-]/gi, "_")}`}
-				placeholder="Search models…"
+				placeholder="Search models…" ariaLabel={scope ? "Search models for " + scope : "Search models"}
 				loading="Loading models…"
 				empty="No models match."
 				emptyAction={(buttonRef, focusSearch) => <div className="mt-2 flex flex-col items-center gap-1">
@@ -110,18 +124,20 @@ export function ModelMenuList({
 					</button>
 					{refreshState && <span role="status" className={`text-xs ${refreshState === "failed" ? "text-destructive" : ""}`}>{CATALOG_REFRESH_MESSAGES[refreshState]}</span>}
 				</div>}
-				renderItem={(m) => <>
-					<span className="flex items-center justify-between gap-2">
-						<span className="truncate text-card-foreground">{m.name}</span>
-						<span className="shrink-0 tabular-nums text-muted-foreground" title={m.provider === CLAUDE_CODE_PROVIDER || m.provider === ANTIGRAVITY_PROVIDER ? "Billing is determined by your external CLI configuration; Chimplearn does not estimate it." : subscriptionLabel(`${m.provider}:${m.id}`) ? "Subscription connection" : m.cost ? "USD per 1M tokens in/out" : "Price unavailable"}>
-							{m.provider === CLAUDE_CODE_PROVIDER || m.provider === ANTIGRAVITY_PROVIDER ? "CLI billing" : subscriptionLabel(`${m.provider}:${m.id}`) ?? priceLabel(m.cost)}
+				renderItem={(m) => {
+					const cli = m.provider === CLAUDE_CODE_PROVIDER || m.provider === ANTIGRAVITY_PROVIDER;
+					const subscription = subscriptionLabel(`${m.provider}:${m.id}`);
+					const billing = cli ? "CLI billing" : subscription ?? priceLabel(m.cost);
+					const details = cli ? "Billing depends on your CLI configuration. Chimplearn does not estimate it." : subscription ? "Subscription connection" : m.cost ? "USD per 1M tokens in/out" : "Price unavailable";
+					return <>
+						<span className="pref-model-name">{selected(m) && <span aria-hidden="true">✓ </span>}{m.name}</span>
+						<span className="pref-model-origin"><strong>{subscription ? `${subscription} (subscription)` : m.provider}</strong> · {m.id}</span>
+						<span className="pref-model-details">
+							<span title={details}>{billing}</span>
+							{m.contextWindow !== null && <span>{formatTokens(m.contextWindow)} context</span>}
 						</span>
-					</span>
-					<span className="flex items-center justify-between gap-2 text-muted-foreground">
-						<span className="truncate">{subscriptionLabel(`${m.provider}:${m.id}`) ? `${subscriptionLabel(`${m.provider}:${m.id}`)} (subscription)` : m.provider} · {m.id}</span>
-						<span className="shrink-0 tabular-nums">{m.contextWindow === null ? "—" : formatTokens(m.contextWindow)}</span>
-					</span>
-				</>}
+					</>;
+				}}
 			/>
 			{footer && (
 				<div className="mt-1 border-t px-2 pt-1.5 text-xs text-muted-foreground">{footer}</div>
@@ -155,6 +171,7 @@ export function ThinkingMenuList({
 					<button
 						key={level}
 						type="button"
+						aria-pressed={level === effectiveLevel}
 						data-testid={`thinking-option-${level}`}
 						onClick={() => onPick(level)}
 						className={`flex items-center justify-between rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted ${
@@ -176,8 +193,8 @@ export function ThinkingMenuList({
 /** The provider-picker dropdown body (keys wave-5 polish, 2026-09-21:
  *  the owner wanted the Add-provider control to match the app's dropdown
  *  language) — the same fuzzy-search + arrow-walk + Enter machine over
- *  the pi-ai provider table. Rows read: provider label, its env var in
- *  quiet mono on the right. */
+ *  the pi-ai provider table. Keep the environment variable below the
+ *  provider name so both remain readable at large text sizes. */
 export function ProviderMenuList({
 	providers,
 	onPick,
@@ -185,81 +202,23 @@ export function ProviderMenuList({
 	providers: { id: string; envVar: string; label: string }[];
 	onPick: (provider: { id: string; envVar: string; label: string }) => void;
 }) {
-	const [query, setQuery] = useState("");
-	const [menuIdx, setMenuIdx] = useState<number | null>(null);
-	const searchRef = useRef<HTMLInputElement>(null);
-	const listRef = useRef<HTMLUListElement>(null);
-
-	useEffect(() => {
-		searchRef.current?.focus();
-	}, []);
-
-	useEffect(() => {
-		if (menuIdx === null) return;
-		listRef.current?.querySelector(`[data-idx="${menuIdx}"]`)?.scrollIntoView({ block: "nearest" });
-	}, [menuIdx]);
-
-	const results = providers
-		.map((p) => ({ p, s: fuzzyScore(query, p.id, p.envVar, p.label) }))
-		.filter((r) => r.s !== null)
-		.sort((a, b) => b.s! - a.s! || a.p.id.localeCompare(b.p.id))
-		.map((r) => r.p);
-
-	return (
-		<>
-			<input
-				ref={searchRef}
-				data-testid="provider-search"
-				value={query}
-				onChange={(e) => {
-					setQuery(e.target.value);
-					setMenuIdx(null);
-				}}
-				onKeyDown={(e) => {
-					if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-						e.preventDefault();
-						e.stopPropagation();
-						if (results.length === 0) return;
-						setMenuIdx((i) =>
-							e.key === "ArrowDown"
-								? Math.min((i ?? -1) + 1, results.length - 1)
-								: Math.max((i ?? results.length) - 1, 0),
-						);
-					} else if (e.key === "Enter") {
-						const chosen = results[menuIdx ?? 0];
-						if (chosen) {
-							e.preventDefault();
-							e.stopPropagation();
-							onPick(chosen);
-						}
-					}
-				}}
-				placeholder="Search providers…"
-				className="lh-input mb-1.5 w-full rounded-lg border bg-background px-2 py-1.5 text-foreground outline-none focus:ring-1 focus:ring-ring"
-			/>
-			{results.length === 0 && (
-				<div className="px-2 py-3 text-center text-muted-foreground">No providers match.</div>
-			)}
-			<ul ref={listRef} data-testid="provider-list" className="flex max-h-72 flex-col overflow-y-auto px-1">
-				{results.map((p, i) => (
-					<li key={p.id}>
-						<button
-							type="button"
-							data-testid={`provider-option-${p.id.replace(/[^a-z0-9-]/gi, "_")}`}
-							data-idx={i}
-							onClick={() => onPick(p)}
-							className={`flex w-full items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-left outline-none transition-colors hover:bg-muted ${
-								i === menuIdx ? "bg-accent/40 ring-1 ring-inset ring-border" : ""
-							}`}
-						>
-							<span className="truncate text-card-foreground">{p.label}</span>
-							<span className="shrink-0 font-mono text-[11px] text-muted-foreground">{p.envVar}</span>
-						</button>
-					</li>
-				))}
-			</ul>
-		</>
-	);
+	return <SearchMenuList
+		items={providers}
+		itemKey={p => p.id}
+		searchTerms={p => [p.id, p.envVar, p.label]}
+		compare={(a, b) => a.id.localeCompare(b.id)}
+		isSelected={() => false}
+		onPick={onPick}
+		searchTestid="provider-search"
+		listTestid="provider-list"
+		optionTestid={p => `provider-option-${p.id.replace(/[^a-z0-9-]/gi, "_")}`}
+		placeholder="Search providers…"
+		empty="No providers match."
+		renderItem={p => <>
+			<span className="pref-model-name">{p.label}</span>
+			<span className="pref-model-origin">{p.envVar}</span>
+		</>}
+	/>;
 }
 
 /** The reading-font dropdown's row set — the SAME fuzzy + arrow-walk +
@@ -317,6 +276,7 @@ export function FontMenuList({
 	/** Quiet footer note under the list. */
 	footer?: string;
 }) {
+	const listId = useId();
 	const [query, setQuery] = useState("");
 	const [menuIdx, setMenuIdx] = useState<number | null>(null);
 	const searchRef = useRef<HTMLInputElement>(null);
@@ -342,12 +302,19 @@ export function FontMenuList({
 			<input
 				ref={searchRef}
 				data-testid="font-search"
+				role="combobox"
+				aria-label="Search fonts"
+				aria-controls={listId}
+				aria-expanded="true"
+				aria-autocomplete="list"
+				aria-activedescendant={menuIdx !== null && walkable[menuIdx] !== undefined ? `${listId}-${menuIdx}` : undefined}
 				value={query}
 				onChange={(e) => {
 					setQuery(e.target.value);
 					setMenuIdx(null); // new query → the walk restarts on Enter/↓
 				}}
 				onKeyDown={(e) => {
+					if (e.nativeEvent.isComposing) return;
 					if (e.key === "ArrowDown" || e.key === "ArrowUp") {
 						e.preventDefault();
 						e.stopPropagation();
@@ -370,15 +337,17 @@ export function FontMenuList({
 				className="lh-input mb-1.5 w-full rounded-lg border bg-background px-2 py-1.5 text-foreground outline-none focus:ring-1 focus:ring-ring"
 			/>
 			{!families && <div className="px-2 py-3 text-center text-muted-foreground">Loading fonts…</div>}
-			<ul ref={listRef} data-testid="font-list" className="flex max-h-72 flex-col overflow-y-auto px-1">
+			<ul ref={listRef} id={listId} role="listbox" aria-label="Reading fonts" data-testid="font-list" className="flex max-h-72 flex-col overflow-y-auto px-1">
 				{families &&
 					results.map((family, i) => {
 						const isDefault = family === null;
 						const effective = isDefault ? effectiveFamily === null || effectiveFamily === defaultFamily : family === effectiveFamily;
 						return (
-							<li key={family ?? "__default"}>
+							<li role="presentation" key={family ?? "__default"}>
 								<button
 									type="button"
+									id={`${listId}-${i}`} role="option" aria-selected={effective} tabIndex={-1}
+									data-highlighted={i === menuIdx || undefined}
 									data-testid={isDefault ? "font-option-default" : `font-option-${family.replace(/[^a-z0-9-]/gi, "_")}`}
 									data-idx={i}
 									onClick={() => onPick(family)}
@@ -395,9 +364,11 @@ export function FontMenuList({
 						);
 					})}
 				{families && customFamily !== null && (
-					<li>
+					<li role="presentation">
 						<button
 							type="button"
+							id={`${listId}-0`} role="option" aria-selected={false} tabIndex={-1}
+							data-highlighted={menuIdx === 0 || undefined}
 							data-testid="font-option-custom"
 							data-idx={0}
 							onClick={() => onPick(customFamily)}

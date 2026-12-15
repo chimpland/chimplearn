@@ -16,7 +16,7 @@ const globals = read("app/globals.css").replace('@import "tailwindcss";', '@impo
 const compiled = await postcss([tailwind({base: root})]).process(globals, {from: join(root, "app/globals.css")});
 const styles = [
 	read("node_modules/katex/dist/katex.min.css").replace(/url\((fonts\/KaTeX_[\w-]+\.woff2)\)/g, (_, file) => embed("node_modules/katex/dist/" + file)),
-	compiled.css, read("app/voice.css"), read("components/study/study.css"), read("app/chimpland.css"), read("app/lesson.css"), read("app/answer.css"),
+	compiled.css, read("app/voice.css"), read("components/study/study.css"), read("app/chimpland.css"), read("app/preferences.css"), read("components/study/diagrams.css"), read("app/lesson.css"), read("app/answer.css"),
 	read("app/tutorial.css"),
 ].join("\n").replace(/url\(["']?(\/fonts\/[\w.-]+)["']?\)/g, (_, file) => embed("public" + file));
 
@@ -28,19 +28,22 @@ const { outputFiles } = await build({
 		import {VoiceSession} from "./components/voice-session";
 		import {InteractionLayersProvider} from "./components/interaction-layers";
 		import {VoiceField} from "./components/voice-field";
-		import {StudyContext} from "./components/study/context";
+		import {LessonModeSwitch} from "./components/voice-landing";
+		import {StudyRoom} from "./components/study/studio";
+		import {blankProgress} from "./components/study/data";
 		import {LessonOutline, ReadingSwitch, useLessonReader} from "./components/lesson-reader";
+		import {TopBar} from "./components/top-bar";
+		import {PhaseChip} from "./components/phase-divider";
 		import {MessageResponse} from "./components/ai-elements/message";
 		import {QuestionDock} from "./components/question-dock";
 		import {AnsweredCard} from "./components/answered-card";
+		import {SideExample} from "./scripts/answer-workspace-fixture.jsx";
 		import {MeasuredAnswer} from "./scripts/answer-workspace-fixture.jsx";
 		let editor;
 		window.calls = {starts:0, sends:0, requests:0, opened:""};
-		let first = true;
-		window.lhVoice = {tutorial:async action => {
-			if (action === "pending") return first;
-			if (action === "seen") first = false;
-			return true;
+		window.lhVoice = {studyProgress: async event => {
+			if (event !== undefined) { window.calls.requests++; throw Error("Unexpected progress write"); }
+			return blankProgress();
 		}};
 		window.theme = id => {
 			const theme = resolveTheme(id);
@@ -72,11 +75,12 @@ const { outputFiles } = await build({
 			"## Try it again",
 			"Imagine the second cart was initially moving to the left. What changes in your momentum equation?",
 			"For ten carts the sum is $p_x = " + Array.from({length:10},(_,i)=>"m_" + i + "v_{" + i + "x}").join(" + ") + "$.",
+			"One unbreakable term: $\\text{"+ "momentum".repeat(10) +"}$.",
 			"Check your units in code with \x60momentum_x = sum(mass_kg[j] * velocity_x_mps[j] for j in range(10))\x60.",
 		].join("\n\n");
-		const room = { view:null, open:()=>{}, route:()=>false, caption:()=>false, register:()=>()=>{} };
 		function Fixture() {
 			const [view, change] = useState("home");
+			const [mode, setMode] = useState("teach");
 			const [active, set] = useState(false);
 			const [value, write] = useState("");
 			const [viewport, setViewport] = useState(null);
@@ -100,9 +104,10 @@ const { outputFiles } = await build({
 				options:["North","West","South","East"].map(value=>({value, label:long ? value + ". " +
 					"A deliberately longer alternative testing how the scroll area behaves with many lines of reasoning, acceleration and change of direction.".repeat(2) : value})),
 			};
-			return <StudyContext.Provider value={room}>
+			return <div style={{display:"flex",height:"100dvh"}}><StudyRoom path="/chat/fixture"><div style={{position:"relative",minWidth:0,flex:1}}>
 				<VoiceSession recorder={mic} targetKey={view} chatId={view} navigateLesson={view==="read" ? reader.navigate : undefined}>
 					{view.startsWith("case-") ? <MeasuredAnswer key={view} kind={view.slice(5)} submit={submit}/>
+					: view==="side" ? <SideExample/>
 					: view==="miss" ? <main data-session-surface="" className="mx-auto max-w-[44rem] px-3 py-5">
 						<AnsweredCard answer={{kind:"quiz",tool:"quiz",questionType:"check",questionText:question.question,
 							options:question.options.map(({label},i)=>({index:i+1,label})),
@@ -113,17 +118,18 @@ const { outputFiles } = await build({
 					</main>
 					: view==="home" ? <div className="voice-home"><div className="mx-auto w-full max-w-[46rem] px-4">
 						<VoiceField kind="topic" value={value} onChange={write} onResume={url=>window.calls.opened=url} onSubmit={submit}
-							composerControls={<div data-testid="stats-bar" className="flex items-center justify-between px-3 pt-2 text-xs text-muted-foreground">
-								<div data-testid="home-mode-switch"><button className="bg-accent">Teach</button><button>Practice</button></div>Model</div>}>
+							modeSwitch={<LessonModeSwitch mode={mode} onChange={setMode} disabled={false}/>}
+							composerControls={<div data-testid="stats-bar" className="flex justify-end px-3 pt-2 text-xs text-muted-foreground">Model</div>}>
 							<form data-attachment-composer="" className="flex items-end gap-1.5 rounded-2xl border bg-card p-1.5">
 								<input className="lh-input min-w-0 flex-1 px-2.5 py-2" placeholder="What do you want to learn?"/>
 								<button className="size-10 rounded-md bg-primary text-primary-foreground" disabled>↵</button>
 							</form>
 						</VoiceField>
 					</div></div> : view==="read" ? <main data-session-surface="" data-reading-view={reader.reading || undefined}>
-						<header className="flex items-center justify-between border-b border-border px-3" style={{height:60}}>
-							<strong data-plugin-chrome-title="" className="font-title">Momentum</strong><ReadingSwitch {...reader}/>
-						</header>
+						<TopBar sidebarToggle={false} companionReveal={<span hidden data-right-panel-reveal=""/>}>
+							<strong data-plugin-chrome-title="" className="font-title min-w-4 truncate">Momentum and impulse</strong>
+							<div className="flex-1"/><ReadingSwitch {...reader}/><PhaseChip phase="teach"/>
+						</TopBar>
 						<div className="relative" style={{height:"calc(100dvh - 60px)"}}>
 							<div ref={setViewport} className="h-full overflow-y-auto" id="transcript">
 								<div className="lh-transcript-column mx-auto w-full px-6 pt-4">
@@ -131,14 +137,14 @@ const { outputFiles } = await build({
 									<div style={{height:"80vh"}}/>
 								</div>
 							</div>
-							{reader.reading && <LessonOutline viewport={viewport} context={context} bottom={20}/>}
+							<LessonOutline viewport={viewport} context={context} bottom={20} reading={reader.reading} sectionSlot={reader.sectionSlot}/>
 							<div style={{position:"absolute",bottom:0,left:0}}><VoiceField kind="message" value={value} onChange={write} onSubmit={submit}><span/></VoiceField></div>
 						</div>
 					</main> : <main data-answer-workspace="" style={{margin:"1rem","--dock-max-h":"calc(100dvh - 10rem)"}}>
 						<QuestionDock key={view} toolName="quiz" input={question} toolCallId="quiz" expanded onExpand={()=>{}} onSubmit={submit}/>
 					</main>}
 				</VoiceSession>
-			</StudyContext.Provider>;
+			</div></StudyRoom></div>;
 		}
 		window.theme("chimpland-paper");
 		createRoot(document.querySelector("#fixture")).render(<InteractionLayersProvider><Fixture/></InteractionLayersProvider>);
@@ -163,9 +169,15 @@ try {
 	await page.setOfflineMode(true);
 	page.setDefaultTimeout(5000);
 	const errors = [];
+	page.on("request",req=>{ if (/^https?:/.test(req.url())) errors.push("External request"); });
 	page.on("pageerror", e => {errors.push(e.message); console.error(e.stack);});
 	await page.setContent("<!doctype html><html><head><style>" + styles + "</style></head><body><div id='fixture'></div></body></html>");
-	await page.evaluate(() => {window.process={env:{NODE_ENV:"production"}};});
+	await page.evaluate(() => {
+		window.process={env:{NODE_ENV:"production"}};
+		Object.defineProperty(navigator,"mediaDevices",{value:{getUserMedia:async ()=>{
+			window.calls.requests++; throw Error("Unexpected device call");
+		}}});
+	});
 	await page.addScriptTag({content:outputFiles[0].text});
 	const wait = () => page.evaluate(async () => {await document.fonts.ready; await new Promise(r => requestAnimationFrame(()=>requestAnimationFrame(r)));});
 	async function size(width, height) { await page.setViewport({width,height}); await wait(); }
@@ -176,61 +188,11 @@ try {
 		if (output) await page.screenshot({path: join(output,name+".png")});
 	}
 	await page.waitForSelector(".voice-recent button");
-	await page.waitForSelector('[role="dialog"][aria-label="Sample lesson"] .sample-pointer');
-	await page.evaluate(()=>{
-		document.documentElement.classList.add("lh-electron");
-		document.documentElement.dataset.lhPlatform = "darwin";
-	});
-	for (const [w,h,font,theme] of [[1280,850,16,"chimpland-paper"],[1440,900,16,"chimpland"],[640,650,20,"chimpland-paper"],[375,720,16,"chimpland"],[320,568,24,"chimpland-paper"]]) {
-		await page.evaluate(({theme,font})=>{
-			window.theme(theme);
-			document.documentElement.classList.add("lh-electron");
-			document.documentElement.style.fontSize=font+"px";
-			document.querySelector(".sample-scroll").scrollTop=0;
-		},{theme,font});
-		await size(w,h);
-		const problems=await page.evaluate(()=>{
-			const margin=document.querySelector(".sample-scroll");
-			const close=document.querySelector(".sample-close").getBoundingClientRect();
-			const issues=[];
-			if (margin.scrollWidth > margin.clientWidth+1) issues.push("width "+margin.scrollWidth+" vs "+margin.clientWidth);
-			if (close.right>innerWidth||close.left<92||close.height>fontSize()*2.5) issues.push("covered or wrapped close button");
-			function fontSize(){return parseFloat(getComputedStyle(document.documentElement).fontSize);}
-			for(const el of document.querySelectorAll(".sample-pointer, .sample-paper, .sample-activities li, .sample-paper .voice-equation")){
-				const r=el.getBoundingClientRect();
-				if (r.left<0||r.right>innerWidth+1||el.scrollWidth>el.clientWidth+2) issues.push(el.className+" "+el.textContent.slice(0,32));
-			}
-			if (!document.fonts.check('26px "Reenie Beanie"')) issues.push("missing handwriting");
-			return issues;
-		});
-		await snap("sample-"+theme+"-"+w);
-		assert.deepEqual(problems,[],w+"px "+problems.join(", "));
-		if(w>1000) {
-			for(const [i,name] of ["Notebook","Practice","Study"].entries()){
-				await page.click(".sample-top nav button:nth-child("+(i+2)+")");
-				await wait();
-				assert.equal(await page.evaluate(()=>document.activeElement.hasAttribute("data-sample-stop")),true);
-				await snap("sample-"+name+"-"+theme);
-			}
-		}
-	}
-	await page.keyboard.press("Escape");
-	await page.waitForSelector(".sample-lesson",{hidden:true});
-	await page.evaluate(()=>{
-		document.documentElement.style.fontSize="";
-		delete document.documentElement.dataset.lhPlatform;
-	});
-	await size(1024,768);
-	await page.focus('.voice-source-picker [aria-haspopup="dialog"]');
+	assert.equal(await page.$(".sample-lesson, .sample-pointer, [role=dialog]"),null);
+	await page.focus('[data-testid="open-sample"]');
 	await page.keyboard.press("Enter");
-	await page.waitForSelector(".sample-finish");
-	await page.click(".sample-finish");
-	await page.waitForSelector(".sample-lesson",{hidden:true});
-	await wait();
-	assert.equal(await page.evaluate(()=>document.activeElement.matches('.voice-source-picker [aria-haspopup="dialog"]')),true);
-	assert.equal(await page.$(".sample-pointer"),null);
+	assert.equal(await page.evaluate(()=>window.calls.opened),"/chat/sample/banana");
 	assert.equal(await page.evaluate(()=>window.calls.sends+window.calls.requests+window.calls.starts),0);
-	console.log("Sample lesson: first launch, jumps, Escape, replay, focus, no recording or submissions, dark, light and zoom passed.");
 	assert.equal(await page.$(".notebook-example"), null);
 	for (const theme of ["chimpland-paper","chimpland"]) {
 		await page.evaluate(theme=>window.theme(theme),theme);
@@ -244,7 +206,7 @@ try {
 	assert.equal(await page.evaluate(()=>window.calls.starts),0);
 	await size(320,568);
 	await page.evaluate(()=>document.documentElement.style.fontSize="24px");
-	await page.click(".voice-source-picker button:not([aria-haspopup])");
+	await page.click('.voice-source-picker button:not([data-testid="open-sample"])');
 	await page.waitForSelector(".voice-pad");
 	await page.click('[aria-label="Voice commands"]');
 	await wait();
@@ -272,18 +234,68 @@ try {
 		await size(430,710);
 		await page.waitForSelector(".lesson-outline", {hidden:true});
 		assert.equal(await page.$eval("#transcript", el=>el.scrollWidth<=el.clientWidth+1),true);
-		for (const span of [".lh-source-passage .katex", '.lh-source-passage [data-streamdown="inline-code"]']) {
-			assert.ok(await page.$$eval(span, nodes=>nodes.some(node=>{
-				const scroller=node.closest(".lh-nobreak") ?? node;
-				if (scroller.scrollWidth<=scroller.clientWidth || getComputedStyle(scroller).whiteSpace!=="nowrap") return false;
-				scroller.scrollLeft=50;
-				const moved=scroller.scrollLeft>0;
-				scroller.scrollLeft=0;
-				return moved;
-			})), span+" should scroll inside a narrow lesson");
-		}
+		// Long sums and code can break across lines. A single indivisible
+		// math term needs a local scroller without moving the entire lesson.
+		const measures = await page.evaluate(()=>{
+			const passage = document.querySelector(".lh-source-passage");
+			const sum = [...passage.querySelectorAll(".katex")].find(node=>node.closest("p")?.textContent.includes("For ten carts"));
+			const code = passage.querySelector('[data-streamdown="inline-code"]');
+			const long = [...passage.querySelectorAll(".katex")].find(node=>node.textContent.includes("momentummomentum"));
+			const wraps = node => {
+				const box = node.closest(".lh-nobreak") ?? node;
+				return box.scrollWidth<=box.clientWidth+1 && box.getBoundingClientRect().height>1.5*parseFloat(getComputedStyle(box).lineHeight);
+			};
+			const scroller = long.closest(".lh-nobreak") ?? long;
+			scroller.scrollLeft=50;
+			const moved=scroller.scrollLeft>0;
+			scroller.scrollLeft=0;
+			return {sum:wraps(sum), code:wraps(code), scrolled:moved};
+		});
+		assert.deepEqual(measures,{sum:true, code:true, scrolled:true});
 		await snap("narrow-"+theme);
 	}
+	await page.emulateMediaFeatures([{name:"prefers-reduced-motion",value:"reduce"}]);
+	await size(320,580);
+	await page.waitForSelector(".cl-sections select");
+	assert.equal(await page.$$eval(".cl-sections option",opts=>opts.filter(x=>!x.disabled).length),5);
+	assert.ok(await page.evaluate(()=>{
+		const previous=Object.getOwnPropertyDescriptor(window,"localStorage");
+		// about:blank has no persisted preferences. Simulate a custom shortcut
+		// for the model selector and check that lesson navigation yields.
+		Object.defineProperty(window,"localStorage",{configurable:true,value:{
+			getItem:key=>key==="lh:keymap" ? JSON.stringify({"open-model-picker":"f6"}) : null,
+		}});
+		try {
+			return document.body.dispatchEvent(new KeyboardEvent("keydown",{key:"F6",bubbles:true,cancelable:true}));
+		} finally {
+			if(previous)Object.defineProperty(window,"localStorage",previous);
+			else delete window.localStorage;
+		}
+	}),"F6 overrode a custom model shortcut");
+	await page.keyboard.press("F6");
+	assert.ok(await page.evaluate(()=>document.activeElement.matches(".cl-sections select")));
+	await page.keyboard.press("ArrowDown");
+	await wait();
+	assert.ok(await page.$eval("#transcript",el=>el.scrollTop>0));
+	await page.select(".cl-sections select","2");
+	await wait();
+	assert.ok(await page.$eval(".lh-source-passage h2:nth-of-type(2)",el=>Math.abs(el.getBoundingClientRect().top-60)<30));
+	await page.keyboard.press("Tab");
+	assert.ok(await page.evaluate(()=>document.activeElement.matches(".lesson-reading-switch")));
+	await page.keyboard.press("Escape");
+	await snap("sections-320");
+	await page.keyboard.press("F6");
+	await page.keyboard.press("F6");
+	for (const selector of [".katex-display",'[data-testid="md-table"] > .overflow-x-auto',".lh-nobreak,.katex"]) {
+		const focused=()=>page.evaluate(s=>document.activeElement.matches(s),selector);
+		for (let i=0;i<5 && !await focused();i++) await page.keyboard.press("Tab");
+		assert.ok(await focused(),"Keyboard access to "+selector);
+		await page.keyboard.press("ArrowRight");
+		assert.ok(await page.evaluate(()=>document.activeElement.scrollLeft>0),"Could not pan "+selector);
+		await page.keyboard.press("ArrowLeft");
+		assert.equal(await page.evaluate(()=>document.activeElement.scrollLeft),0);
+	}
+	await page.keyboard.press("Escape");
 	await size(1420,840);
 	await page.waitForSelector(".lesson-outline button:nth-of-type(2)");
 	await page.click(".lesson-outline button:nth-of-type(2)");
@@ -420,6 +432,11 @@ try {
 	await page.click("[data-prompt-jump=D]");
 	await wait();
 	assert.ok(await promptScroll()>0,"Click did not scroll the prompt");
+	assert.ok(await page.$("[data-prompt-jump=D][aria-current=location]"));
+	await page.$eval("[data-answer-prompt]",el=>el.scrollTop=0);
+	await wait();
+	assert.ok(await page.$('[aria-label="Start of question"][aria-current=location]'));
+	await page.click("[data-prompt-jump=D]");
 	await say("Go to the top of the question.");
 	assert.equal(await promptScroll(),0);
 	await say("Scroll the question down.");
@@ -462,6 +479,19 @@ try {
 	assert.equal(await selected(),"Selected B · 85%");
 	await hit(sendButton,micButton,"[data-kbdrow='1']","[data-testid=confidence-slider]");
 	await snap("zoom-quiz");
+	const promptWidth = () => page.$eval("[data-answer-prompt]",el=>el.clientWidth);
+	const originalWidth = await promptWidth();
+	await page.focus(".cl-widen");
+	await page.keyboard.press("Enter");
+	await wait();
+	assert.ok(await promptWidth() > originalWidth);
+	assert.equal(await selected(),"Selected B · 85%");
+	await hit(".cl-widen",sendButton,micButton,"[data-testid=confidence-slider]");
+	await snap("wide-choices");
+	await page.keyboard.press("Space");
+	await wait();
+	assert.equal(await promptWidth(),originalWidth);
+	assert.equal(await selected(),"Selected B · 85%");
 	await page.keyboard.press("ArrowDown");
 	await page.click("[data-kbdrow='2']");
 	await page.keyboard.press("Space");
@@ -489,6 +519,51 @@ try {
 	await hit("[data-kbdrow='0']");
 	await say("Confidence seventy percent.");
 	await hit("[data-testid=confidence-slider]");
+	await answer("integrated",false,1360,855);
+	await page.click('[data-kbdrow="1"]');
+	await page.focus("[data-answer-editor] [data-file-path-input]");
+	await page.keyboard.type("The final value is smaller.");
+	await snap("lesson-with-check");
+	// While reading an overflowing term, arrows must not change a quiz
+	// choice or its confidence. Escape returns to the draft and its caret.
+	await answer("indivisible",false,1130,735);
+	await page.click('[data-kbdrow="1"]');
+	await page.focus(editor);
+	await page.keyboard.type("East West");
+	await page.keyboard.press("ArrowLeft");
+	await page.keyboard.press("F6");
+	await page.keyboard.press("F6");
+	const wideMath=()=>page.evaluate(()=>document.activeElement.matches(".lh-nobreak,.katex") &&
+		document.activeElement.closest("[data-answer-prompt]")!==null);
+	for(let i=0;i<4&&!await wideMath();i++)await page.keyboard.press("Tab");
+	assert.ok(await wideMath());
+	await page.keyboard.press("ArrowRight");
+	assert.ok(await page.evaluate(()=>document.activeElement.scrollLeft>0));
+	assert.equal(await selected(),"Selected B · 50%");
+	await page.keyboard.press("Escape");
+	await page.keyboard.type("!");
+	assert.equal(await page.$eval(editor,el=>el.textContent),"East Wes!t");
+	await answer("multi",false,1220,705);
+	await page.waitForSelector('[data-kbdrow][role=checkbox]');
+	await page.focus('[data-kbdrow="0"]');
+	await page.keyboard.press("Space");
+	await page.keyboard.press("ArrowDown");
+	await page.keyboard.press("ArrowDown");
+	await page.keyboard.press("Space");
+	await wait();
+	assert.equal(await selected(),"Selected A, C · 50%");
+	assert.equal(await page.$$eval('[role="checkbox"][aria-checked=true]',els=>els.length),2);
+	await page.keyboard.press("Tab");
+	assert.ok(await page.evaluate(()=>document.activeElement.matches("[data-file-path-input]")));
+	await page.keyboard.type("I am checking both directions.");
+	await snap("multiple-choice");
+	await page.click(".voice-start-answer");
+	await say("Choose B and D.");
+	// A spoken selection adds to the existing set. Removal is explicit.
+	assert.equal(await selected(),"Selected A, B, C, D · 50%");
+	await say("Remove A and C.");
+	assert.equal(await selected(),"Selected B, D · 50%");
+	await snap("multiple-choice-spoken");
 	await answer("motion",true,1230,710,"chimpland");
 	await say("Initial velocity is five meters per second.");
 	await say("Final velocity is twenty-five meters per second.");
@@ -506,6 +581,22 @@ try {
 	await say("Change time to two.");
 	assert.match(await page.$eval(".voice-step:last-child [data-tex]",el=>el.dataset.tex),/= 10\\,\\text\{m\/s\}\^2/);
 	await snap("motion-calculated");
+	const savedWork = await workText();
+	await page.click(".voice-graph-link");
+	await page.waitForSelector(".study-motion");
+	await page.click(".study-motion .study-row button:nth-child(2)");
+	await page.click('[aria-label="Double acceleration"]');
+	await wait();
+	assert.match(await page.$eval(".motion-reading",node=>node.textContent),/25 m\/s/);
+	assert.match(await page.$eval(".motion-reading + .motion-reading",node=>node.textContent),/45 m\/s/);
+	await page.$eval(".study-body",el=>el.scrollTop=0);
+	await wait();
+	await snap("motion-from-notebook");
+	await page.keyboard.press("Escape");
+	await wait();
+	assert.equal(await page.$(".study-motion"),null);
+	assert.deepEqual(await workText(),savedWork);
+	assert.ok(await page.evaluate(()=>document.activeElement.matches(".voice-graph-link")));
 	await answer("practice",true,1230,640,"chimpland");
 	await say("Time is four seconds.");
 	await say("5 meters plus 2 seconds.");
@@ -532,9 +623,46 @@ try {
 	await wait();
 	assert.match((await workText()).join(" "),/56/);
 
+	const micStarts=await page.evaluate(()=>window.calls.starts);
+	await answer("motion",false,1380,810);
+	await page.focus(editor);
+	await page.keyboard.sendCharacter("Initial velocity is five meters per second.\nFinal velocity is twenty-five meters per second.\nTime is four seconds.");
+	await wait();
+	await hit(".voice-native .voice-graph-link");
+	const typedMotion=await page.$eval(editor,el=>el.innerText);
+	await snap("typed-motion");
+	await page.click(".voice-native .voice-graph-link");
+	await page.waitForSelector(".study-motion");
+	await page.keyboard.press("Escape");
+	await wait();
+	assert.equal(await page.$eval(editor,el=>el.innerText),typedMotion);
+	assert.ok(await page.evaluate(()=>document.activeElement.matches(".voice-native .voice-graph-link")));
+	assert.equal(await page.evaluate(()=>window.calls.starts),micStarts);
+
 	await answer("parts",true,1090,570,"chimpland-paper",18);
 	for(let i=1;i<=21;i++) await say("Distance of " + i + " equals " + i + " meters.");
 	await hit(sendButton,micButton);
+	// The same list becomes a horizontal strip in a compact notebook.
+	// Move it and type in the same frame, before a scroll event is delivered.
+	for(const [width,height,axis] of [[1450,850,"scrollTop"],[1090,570,"scrollLeft"]]){
+		await size(width,height);
+		await page.click('[aria-label="Type a voice command"]');
+		await wait();
+		const position=await page.$eval(".voice-value-list",(el,axis)=>{
+			el[axis]=127;
+			document.querySelector(".voice-keyboard input").select();
+			document.execCommand("insertText",false,"I");
+			return el[axis];
+		},axis);
+		assert.ok(position>0,"Expected a scrollable values list on "+axis);
+		await page.keyboard.type(" will compare the directions.");
+		await page.evaluate(()=>window.partial("The carts are moving."));
+		await wait();
+		assert.equal(await page.$eval(".voice-value-list",(el,axis)=>el[axis],axis),position,"Values moved on "+axis);
+		await snap("values-"+axis);
+		await page.evaluate(()=>window.partial(""));
+		await page.click('[aria-label="Type a voice command"]');
+	}
 	await say("Show line one.");
 	await say("Scroll notebook to the bottom.");
 	await page.evaluate(()=>window.partial("I should check the units."));
@@ -550,6 +678,7 @@ try {
 	assert.ok(await atEnd(),"Text zoom lost the latest line");
 	await say("Show question part B.");
 	await hit("[data-prompt-jump=B]");
+	assert.ok(await page.$("[data-prompt-jump=B][aria-current=location]"));
 	await snap("zoom-frq");
 	await say("Go to line eleven.");
 	await hit('[aria-label="Edit line 11"]');
@@ -583,6 +712,48 @@ try {
 			return caret.top>=box.top-1 && caret.bottom<=box.bottom+1;
 		}),kind+" caret hidden after a long paste");
 		await snap("typed-"+kind);
+		if (kind === "reason") {
+			// Reproduce a trackpad scroll and the first keystroke of a thought
+			// in the same paint. The browser has not delivered "scroll" yet.
+			const first = await page.$eval(".voice-native .voice-preview", el=>{
+				el.scrollTop = el.children[5].offsetTop - el.firstElementChild.offsetTop;
+				const reading = el.scrollTop;
+				document.execCommand("insertText", false, " I");
+				return reading;
+			});
+			await wait();
+			assert.ok(first > 0);
+			const position=()=>page.$eval(".voice-native .voice-preview",el=>el.scrollTop);
+			assert.equal(await position(),first,"The first keystroke moved the chosen equation");
+			await page.keyboard.type(" still need the direction.");
+			await wait();
+			assert.equal(await position(),first,"Typing reasoning moved the chosen equation");
+			await snap("reasoning-at-equation");
+			const chosen = '.voice-preview [data-line="5"] .voice-bookmark';
+			const formula = await page.$eval(".voice-preview [data-line='5'] [data-tex]",n=>n.dataset.tex);
+			await page.click(chosen);
+			await wait();
+			assert.ok(await page.evaluate(()=>document.activeElement.matches("[data-file-path-input]")));
+			await page.keyboard.type(" East is positive.");
+			await wait();
+			assert.equal(await page.$eval(".voice-preview[data-held] > :not([hidden]) [data-tex]",n=>n.dataset.tex),formula);
+			await snap("equation-kept");
+			await page.focus(chosen);
+			await page.keyboard.press("Enter");
+			await wait();
+			assert.equal(await page.$(".voice-preview[data-held]"),null);
+			await hit(chosen);
+			assert.match(await page.$eval(input,n=>n.textContent),/East is positive/);
+			await page.focus(input);
+			await page.keyboard.press("F6");
+			assert.ok(await page.evaluate(()=>document.activeElement.matches(".lesson-reading-switch")));
+			await page.keyboard.press("F6");
+			assert.ok(await page.evaluate(()=>document.activeElement.matches(".cl-widen")));
+			await page.keyboard.press("F6");
+			assert.ok(await page.evaluate(()=>document.activeElement.matches(".voice-start-answer")));
+			await page.keyboard.press("Escape");
+			assert.ok(await page.evaluate(()=>document.activeElement.matches("[data-file-path-input]")));
+		}
 		await page.click(".voice-native-actions button");
 		await wait();
 		await page.click(".voice-native-actions button");
@@ -592,12 +763,38 @@ try {
 		await wait();
 		assert.match(await page.$eval("[data-answer-footer]",el=>el.textContent),/↵ submits/);
 	}
+	// On a short page visiting the question can scroll the writer away.
+	// Escape should restore the insertion point and make it visible again.
+	await page.evaluate(()=>document.documentElement.style.fontSize="24px");
+	await answer("parts",false,320,420,"chimpland",21);
+	await page.focus(editor);
+	await page.keyboard.type("East is positive.");
+	await page.keyboard.press("F6");
+	await page.keyboard.press("F6");
+	assert.ok(await page.evaluate(()=>!!document.activeElement.closest("[data-prompt-title]")));
+	await page.keyboard.press("Escape");
+	await wait();
+	await snap("keyboard-return");
+	await hit(".voice-start-answer");
+	assert.ok(await page.$eval("[data-answer-editor] .uppercase",label=>{
+		const text=document.createRange();
+		text.selectNodeContents(label);
+		const rect=text.getBoundingClientRect();
+		return rect.height < 1.6*parseFloat(getComputedStyle(label).fontSize) &&
+			rect.right < label.parentElement.querySelector(".voice-start-answer").getBoundingClientRect().left;
+	}),"Notebook label wrapped or collided with Dictate");
+	assert.ok(await page.evaluate(()=>{
+		const field=document.activeElement;
+		const caret=document.getSelection().getRangeAt(0).getBoundingClientRect();
+		return field.matches("[data-file-path-input]") && field.contains(document.elementFromPoint(caret.x,caret.top+caret.height/2));
+	}),"Returning from the question hid the caret");
 	for (const [w,h,zoom] of [[320,568,24],[640,360,32],[1100,320,16]]) {
 		await page.evaluate(px=>document.documentElement.style.fontSize=px+"px",zoom);
 		await answer("parts",true,w,h,"chimpland-paper",22);
 		await page.waitForSelector("[data-prompt-jump=B]");
 		await say("Scroll the question to the top.");
 		await say("Scroll the question down.");
+		await snap("scroll-heading-"+w);
 		assert.ok(await page.evaluate(()=>{
 			const prompt=document.querySelector("[data-answer-prompt]");
 			const dock=prompt.closest("[data-dock-viewport]");
@@ -606,6 +803,15 @@ try {
 			const end=Math.min(dock.getBoundingClientRect().bottom,page.getBoundingClientRect().bottom);
 			return page.scrollTop>0 && page.scrollTop<=end-title.getBoundingClientRect().bottom;
 		}),"speech must not skip a line beneath the sticky heading at "+w);
+		assert.ok(await page.$eval("[data-prompt-title]",title=>{
+			const dock=title.closest("[data-dock-viewport]");
+			const prompt=title.closest("[data-answer-prompt]");
+			// The stacked prompt is display:contents. Its parent owns the scrollport.
+			const clip=prompt.clientHeight ? prompt : prompt.closest("[data-question-and-options]");
+			const bottom=Math.min(dock.getBoundingClientRect().bottom,clip.getBoundingClientRect().bottom);
+			const line=parseFloat(getComputedStyle(prompt.querySelector("[data-prompt-text] p")).lineHeight);
+			return bottom-title.getBoundingClientRect().bottom>=2*line;
+		}),"Part selector leaves fewer than two readable lines at "+w);
 		await say("Scroll the question to the bottom.");
 		await say("Scroll the question down.");
 		assert.ok(await page.$eval("[data-prompt-text] p:last-child",el=>el.getBoundingClientRect().bottom<=
@@ -636,6 +842,40 @@ try {
 		}),"choice summary overlaps Submit at "+width);
 		await snap("confidence-"+width+"-"+zoom);
 	}
+	await size(1320,800);
+	await page.evaluate(()=>{
+		document.documentElement.style.fontSize="";
+		document.documentElement.style.setProperty("--lh-prose-size","18px");
+		window.theme("chimpland-paper");
+		window.view("side");
+	});
+	await page.waitForSelector("[data-testid=side-conversation-button]");
+	const sideEntry="[data-testid=side-conversation-button]", sideWriter="[data-testid=side-thread-input]";
+	await page.click(sideEntry);
+	await page.waitForFunction(()=>document.activeElement.matches("[data-testid=side-thread-input]"));
+	await page.keyboard.type("Does that also hold in a rebound?");
+	await page.keyboard.press("Tab");
+	assert.ok(await page.evaluate(()=>document.activeElement.matches("[data-testid=side-dictation-toggle]")));
+	await snap("side-question");
+	await page.click('[aria-label="Dock side conversation"]');
+	await page.waitForSelector("[data-testid=side-thread-panel]");
+	await hit(sideWriter);
+	assert.match(await page.$eval(sideWriter,el=>el.value),/rebound/);
+	await page.evaluate(()=>window.theme("chimpland"));
+	await snap("side-docked");
+	await page.click('[aria-label="Float side conversation"]');
+	await page.waitForSelector("[data-testid=side-thread-popover]");
+	await size(320,590);
+	await page.evaluate(()=>document.documentElement.style.fontSize="20px");
+	await wait(); await wait();
+	await snap("side-narrow");
+	await hit(sideWriter,"[data-testid=side-dictation-toggle]",'[aria-label="Send side question"]');
+	assert.match(await page.$eval(sideWriter,el=>el.value),/rebound/);
+	await page.focus(sideWriter);
+	await page.keyboard.press("Escape");
+	await wait();
+	assert.equal(await page.$("[data-testid=side-thread]"),null);
+	await page.evaluate(()=>document.documentElement.style.setProperty("--lh-prose-size","22px"));
 	for (const [w,h,theme] of [[375,700,"chimpland-paper"],[1440,900,"chimpland"]]) {
 		await page.evaluate(id=>{document.documentElement.style.fontSize="";window.theme(id);window.view("miss");},theme);
 		await size(w,h);
@@ -677,7 +917,7 @@ try {
 	}
 	assert.deepEqual(errors,[]);
 	assert.equal(await page.evaluate(()=>window.calls.sends+window.calls.requests), 0);
-	console.log("Passed home, lesson navigation, mic isolation, spoken choices and confidence, five-part FRQ, keyboard, practice, zoom, 21-line notebook, edits and scroll checks.");
+	console.log("Passed home, lesson navigation, keyboard and voice, choices and confidence, five-part FRQ, practice, zoom, graphs, side questions, notebook edits and scroll checks.");
 } finally {
 	await browser?.close();
 	rmSync(home,{recursive:true,force:true});

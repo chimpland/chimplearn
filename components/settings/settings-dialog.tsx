@@ -34,6 +34,8 @@ import {
 	type RefObject,
 } from "react";
 import { BotIcon, KeyIcon, KeyboardIcon, PaletteIcon, PlugIcon, PuzzleIcon, SettingsIcon, WaypointsIcon, type LucideIcon } from "lucide-react";
+import { keepSectionFocus, PreferenceAbout, PreferenceLandscape, PreferenceRetry, usePreferencePage, walkSections } from "../voice-preferences";
+import { walkPreferences } from "../voice-dialog";
 import { HostDialog } from "@/components/host-dialog";
 import { PluginIdentityIcon } from "@/components/plugin-icon";
 import { useInteractionLayers, type CloseOutcome } from "@/components/interaction-layers";
@@ -211,7 +213,8 @@ export function SettingsDialogBody({
 	const [readAttempt,setReadAttempt] = useState(0);
 	// MenuShell open-count — drives the content column's scroll lock.
 	const [openMenus, setOpenMenus] = useState(0);
-	const contentRef = useRef<HTMLDivElement | null>(null);
+	const [active, setActive] = useState<SectionId>(initialSection);
+	const [contentRef, attachPage] = usePreferencePage(active);
 	// Scroll-lock (fix wave, owner ruling: the scrollbar MAY stay,
 	// scrolling must NOT happen, nothing may move): the content column
 	// keeps overflow-y-auto — the scrollbar and every width stay exactly
@@ -241,7 +244,6 @@ export function SettingsDialogBody({
 			window.removeEventListener(MENU_CLOSE_EVENT, onClose);
 		};
 	}, []);
-	const [active, setActive] = useState<SectionId>(initialSection);
 	// A deep-link fired while the dialog is ALREADY open (first exercised by
 	// the wave-6 embedding picker's "Add a provider key first…" link — the
 	// picker itself died with wave 7, the mechanism is general) changes
@@ -412,11 +414,14 @@ export function SettingsDialogBody({
 			aria-modal="true"
 			aria-label="Settings"
 			data-testid="settings-dialog"
+			onKeyDown={walkPreferences}
+			onBlur={keepSectionFocus}
 			className="settings-dialog-pop flex h-[620px] max-h-[85vh] w-[920px] max-w-[90vw] flex-col overflow-hidden rounded-md border border-border bg-card shadow-xl"
 			onClick={(e) => e.stopPropagation()}
 		>
 			{/* Header — the app's quiet CMU title language. */}
 			<header className="flex h-15 shrink-0 items-center gap-3 border-b border-border px-5">
+				<PreferenceLandscape/>
 				<h2 className="font-title text-2xl tracking-tight">Settings</h2>
 				<select aria-label="Settings section" className="settings-jump" value={selected}
 					onChange={event=>setActive(event.currentTarget.value as SectionId)}>
@@ -454,6 +459,8 @@ export function SettingsDialogBody({
 				<nav
 					aria-label="Settings sections"
 					data-testid="settings-nav"
+					onKeyDown={walkSections}
+					aria-description="Use the arrow keys to browse sections, then press Enter."
 					className="flex min-h-0 w-48 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border p-2"
 				>
 					{navSections.map((s, index) => (
@@ -463,6 +470,7 @@ export function SettingsDialogBody({
 								type="button"
 								data-testid={`settings-nav-${s.id}`}
 								aria-current={selected === s.id}
+								tabIndex={selected === s.id ? 0 : -1}
 								className={`flex w-full items-center gap-2 break-words rounded-sm px-3 py-1.5 text-left font-ui text-sm transition-colors ${
 									selected === s.id
 										? "bg-accent text-foreground"
@@ -486,7 +494,10 @@ export function SettingsDialogBody({
 				    intercepts wheel/touch instead of hiding the scrollbar —
 				    nothing may shift when the lock engages. */}
 				<div
-					ref={contentRef}
+					ref={attachPage}
+					tabIndex={-1}
+					role="region"
+					aria-label={navSections.find(section=>section.id===selected)?.label ?? "Settings"}
 					className="min-w-0 flex-1 overflow-y-auto"
 					data-testid="settings-content"
 				>
@@ -507,13 +518,11 @@ export function SettingsDialogBody({
 							Loading settings…
 						</p>
 					) : record === null ? (
-						<p role="alert" className="px-6 py-5 text-sm text-muted-foreground">
-							Settings could not be loaded.{" "}
-							<button type="button" data-testid="retry-settings" className="underline" onClick={()=>{
-								setRecord(undefined);
-								setReadAttempt(n => n + 1);
-							}}>Retry</button>
-						</p>
+						<PreferenceRetry retry={()=>{
+							contentRef.current?.focus({preventScroll:true});
+							setRecord(undefined);
+							setReadAttempt(n => n + 1);
+						}}/>
 					) : (
 						<div>
 							{active === "general" && (
@@ -521,6 +530,7 @@ export function SettingsDialogBody({
 									title="General"
 									testid="section-general"
 								>
+									<PreferenceAbout/>
 									<UpdateSettings
 										autoUpdate={record.general?.autoUpdate ?? true}
 										onAutoUpdateChange={(on) =>

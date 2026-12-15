@@ -692,7 +692,9 @@ test("what-if graph follows changing notebook quantities and never replaces an a
 		await speak("At two seconds.");
 		assert.deepEqual(traces(),["20 m · 15 m/s · 5 m/s²","30 m · 25 m/s · 10 m/s²"]);
 		assert.equal(text(),page);
-		await speak("Clear comparison.","Change time to 2 seconds.");
+		await speak("Clear comparison.");
+		assert.deepEqual(traces(),["20 m · 15 m/s · 5 m/s²"]);
+		await speak("Change time to 2 seconds.");
 		assert.deepEqual(traces(),["30 m · 25 m/s · 10 m/s²"]);
 		await speak("Insert graph result.");
 		assert.match(text(),/30/);

@@ -35,7 +35,7 @@ const phrases = {
 };
 
 function Overview({data,cards,show,unavailable,hasMotion}:{
-	data:Progress|null;cards:ReviewCard[]|null;show:(dest:Omit<Panel,"id">)=>void;unavailable:boolean;hasMotion:boolean;
+	data:Progress|null;cards:ReviewCard[]|null;show:(dest:Omit<Panel,"id">,fromTrail?:boolean)=>void;unavailable:boolean;hasMotion:boolean;
 }) {
 	const [now, setNow] = useState(() => Date.now());
 	useEffect(() => {
@@ -67,32 +67,43 @@ function Overview({data,cards,show,unavailable,hasMotion}:{
 		desk: "Turn a page into a quiz · Camera off",
 		quest: "Build a game with your Strong model",
 	};
-	return <div>
-		{data && <div className="study-trail">
+	const start = priority ? 1 : hasMotion ? 3 : 5;
+	const groups = [
+		{title:"From your lessons", first:0, end:2},
+		{title:"Explore an idea", first:2, end:5},
+		{title:"Make it a game", first:5, end:8},
+	];
+	return <div className="study-index">
+		{data && <button className="study-trail" type="button" disabled={!cards} onClick={()=>show(activityDestination(activities[start]),true)}>
 			<Lake/>
-			<div className="study-altitude">
-				<span>{today >= 30 ? "Daily goal reached" : "Today’s goal"}</span>
-				<strong>{today} <small>/ 30 XP</small></strong>
-				<div role="progressbar" aria-label="Daily XP goal" aria-valuenow={Math.min(30,today)} aria-valuemin={0} aria-valuemax={30}>
-					<i style={{width:Math.min(100,today/30*100)+"%"}}/>
-				</div>
-				<small>Level {Math.floor(data.xp/100)+1}{streak > 0 && " · " + streak + (streak === 1 ? " day" : " days") + " of practice"}</small>
-			</div>
-		</div>}
+			<span className="study-bookmark">
+				<small>{!cards ? "Study room" : priority ? details.review : hasMotion ? "From your notebook" : "Play offline"}</small>
+				<strong>{!cards ? "Checking your lessons…" : priority ? "Review now" : hasMotion ? "Plot your values" : "Weather balloon"} {cards && <ArrowRight size={17}/>}</strong>
+				{priority && <span>{priority.lesson}</span>}
+			</span>
+		</button>}
 		<p className="study-prompt">Say <strong>“activity three”</strong> or press a number.</p>
 		<div className="study-activities">
-			{activities.map((activity,index)=>{
-				const kind = "local" in activity ? "offline" : activity.view;
-				return <button key={activity.label} type="button" className="study-activity"
-					aria-keyshortcuts={String(index+1)} onClick={()=>show(activityDestination(activity))}>
-					<Illustration kind={kind}/><span><strong>{activity.label}</strong><small>{details[kind]}</small></span>
-					<span className="study-number"><span className="sr-only">Activity </span>{index+1}</span>
-				</button>;
-			})}
+			{groups.map(({title,first,end})=><section key={title} aria-label={title}>
+				<h3>{title}</h3>
+				<div>{activities.slice(first,end).map((activity,offset)=>{
+					const kind = "local" in activity ? "offline" : activity.view;
+					const number = first + offset + 1;
+					return <button key={activity.label} type="button" className="study-activity"
+						aria-keyshortcuts={String(number)} onClick={()=>show(activityDestination(activity))}>
+						<Illustration kind={kind}/><span><strong>{activity.label}</strong><small>{details[kind]}</small></span>
+						<span className="study-number"><span className="sr-only">Activity </span>{number}</span>
+					</button>;
+				})}</div>
+			</section>)}
 		</div>
-		{priority && <button className="study-next" type="button" onClick={()=>show({view:"review"})}>
-			<span>Review now · {priority.lesson}</span><ArrowRight size={16}/>
-		</button>}
+		{data && data.xp > 0 && <div className="study-altitude">
+			<strong>{today >= 30 ? "Daily goal reached" : "Today’s goal"} · {today} / 30 XP</strong>
+			<div role="progressbar" aria-label="Daily XP goal" aria-valuenow={Math.min(30,today)} aria-valuemin={0} aria-valuemax={30}>
+				<i style={{width:Math.min(100,today/30*100)+"%"}}/>
+			</div>
+			<small>Level {Math.floor(data.xp/100)+1}{streak > 0 && " · " + streak + (streak === 1 ? " day" : " days") + " of practice"}</small>
+		</div>}
 		<p className="study-note">Your scores stay on this device. A custom quest sends your topic to Strong. Dictation uses your chosen speech provider.</p>
 	</div>;
 }
@@ -111,6 +122,7 @@ export function StudyRoom({path,children}:{path:string; children:ReactNode}) {
 		setMotion([...sources.current.values()].at(-1));
 	},[]);
 	const serial = useRef(0);
+	const bookmark = useRef<{number:number; top:number; fromTrail:boolean} | null>(null);
 	const [queue,setQueue] = useState<StudyCommand[]>([]);
 	const [interim,setInterim] = useState("");
 	const [guide,setGuide] = useState(false);
@@ -125,7 +137,7 @@ export function StudyRoom({path,children}:{path:string; children:ReactNode}) {
 	const [unavailable,setUnavailable] = useState(false);
 	const editors = useRef(new Set<Editor>());
 	const view = panel?.view ?? null;
-	const show = useCallback((dest:Omit<Panel,"id">|null)=>{
+	const show = useCallback((dest:Omit<Panel,"id">|null,fromTrail = false)=>{
 		// The launcher row is replaced by one return button while open.
 		// Preserve keyboard position without moving focus out of dictation inputs.
 		if (dest && !active.current) {
@@ -134,6 +146,11 @@ export function StudyRoom({path,children}:{path:string; children:ReactNode}) {
 			const index = field && focus ? [...field.querySelectorAll(".study-launch button, .study-shortcut")].indexOf(focus) : -1;
 			const input = focus?.closest<HTMLElement>("input,textarea,[contenteditable=true]") ?? undefined;
 			entry.current = field && (index >= 0 || input) ? {field,index,input} : null;
+		}
+		if (!dest) bookmark.current = null;
+		else if (active.current?.view === "home" && dest.view !== "home") {
+			const index = activities.findIndex(item=>item.view===dest.view && ("local" in item)===!!dest.local);
+			bookmark.current = {number:index+1,top:body.current?.scrollTop ?? 0,fromTrail};
 		}
 		active.current = dest ? {...dest,id:++serial.current} : null;
 		setPanel(active.current);
@@ -158,6 +175,20 @@ export function StudyRoom({path,children}:{path:string; children:ReactNode}) {
 			entry.current = null;
 		}
 	},[panel]);
+	// Restore the same page of the index after its asynchronous reload. Never
+	// pull focus back from the microphone or a control the learner has reached.
+	useLayoutEffect(()=>{
+		if (view !== "home" || !progressReady || (!cards && !unavailable) || !bookmark.current) return;
+		const {number,top,fromTrail} = bookmark.current;
+		bookmark.current = null;
+		const list = body.current;
+		const item = (fromTrail && list?.querySelector<HTMLElement>(".study-trail")) ||
+			list?.querySelector<HTMLElement>('.study-activity[aria-keyshortcuts="'+number+'"]');
+		if (!list || !item || document.activeElement !== heading.current) return;
+		list.scrollTop = top;
+		item.focus({preventScroll:true});
+		item.scrollIntoView?.({block:"nearest"});
+	},[view,progressReady,cards,unavailable]);
 	// Display live speech inside the panel, separate from the queue of finals.
 	const caption = useCallback((text:string) => {
 		if (!active.current || active.current.view === "motion") return false;
@@ -335,12 +366,12 @@ export function StudyRoom({path,children}:{path:string; children:ReactNode}) {
 			if (item) { e.preventDefault(); show(activityDestination(item)); }
 		}}>
 			<header>
-				{panel.view !== "home" && <button type="button" onClick={()=>open("home")} aria-label="Study room home"><ChevronLeft size={17}/></button>}
+				{panel.view !== "home" && <button type="button" onClick={()=>open("home")} aria-label="Study room home" title="Study room index" className="study-home"><ChevronLeft size={17}/><small>Index</small></button>}
 				<h2 tabIndex={-1} ref={heading}>{titles[panel.view]}</h2>
-				<span aria-live="polite" title="Total saved XP">{progressReady && !saveFailed ? data.xp+" XP" : "— XP"}</span>
+				<span aria-live="polite" title="Total saved XP">{progressReady && !saveFailed && data.xp>0 ? data.xp+" XP" : ""}</span>
 				{panel.view !== "lab" && <button type="button" aria-label="Study voice commands" title="Show commands"
 					aria-expanded={guide} aria-controls="study-commands" onClick={()=>setGuide(!guide)}><CircleHelp size={17}/></button>}
-				<button type="button" onClick={()=>open(null)} aria-label="Back to lesson"><X size={17}/></button>
+				<button type="button" onClick={()=>open(null)} aria-label="Back to lesson" title="Back to lesson (Esc)"><X size={17}/></button>
 			</header>
 			{panel.view !== "lab" && <section id="study-commands" tabIndex={0} hidden={!guide} aria-label="Voice commands">
 				{guide && <>
@@ -379,7 +410,7 @@ export function StudyRoom({path,children}:{path:string; children:ReactNode}) {
 			</div>
 			<footer>
 				<div className="study-speech" ref={setSpeechSlot}/>
-				<div className="study-status" role="status" aria-live={interim ? "off" : "polite"}>{interim ? <span className="teach-caption"><AudioLines size={15}/>{interim}</span> :
+				<div className="study-status" data-hint={!interim && !message || undefined} role="status" aria-live={interim ? "off" : "polite"}>{interim ? <span className="teach-caption"><AudioLines size={15}/>{interim}</span> :
 				guide ? "Pause between commands. Say “hide commands” to close this guide." :
 				message || (view==="desk" ? "Say “show commands” or “back to lesson”" :
 				view==="map" ? "Say “back to map”, “scroll down” or “back to lesson”" :

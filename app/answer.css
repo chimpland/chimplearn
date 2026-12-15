@@ -52,6 +52,7 @@
 [data-answer-panes] :is([data-testid="answer-field"], [data-testid="thinking-field"], [data-testid="practice-thinking-field"]) {
 	position: relative; min-width: 0; background-color: var(--page-stock);
 }
+[data-answer-panes] [data-answer-editor] { container: notebook-entry / inline-size; }
 [data-answer-panes] .voice-field { --voice-ink: var(--page-ink); }
 [data-answer-panes] .voice-field .voice-start-answer {
 	position: absolute; right: .55rem; top: .45rem; min-height: 2rem;
@@ -141,6 +142,23 @@
 	grid-template-rows: minmax(0, auto); max-height: var(--dock-max-h, 72dvh);
 }
 [data-answer-workspace] [data-question-and-options] { display: contents; }
+[data-answer-workspace] [data-answer-panes]:has([data-long-options]) {
+	grid-template-columns: minmax(0, 54fr) minmax(0, 46fr);
+}
+[data-prompt-title] .cl-widen { display: none; }
+[data-answer-workspace] [data-answer-panes]:has([data-long-options]) .cl-widen {
+	display: inline-flex; gap: .35rem; align-items: center; justify-content: center;
+	color: var(--muted-foreground); font: 400 .78rem/1.35 var(--font-ui); padding-inline: .5rem;
+}
+[data-answer-workspace] [data-answer-panes]:has([data-long-options]) .cl-widen[aria-pressed="true"] {
+	background: var(--page-wash); color: var(--page-ink);
+}
+[data-answer-workspace] [data-answer-panes]:has([data-long-options]):has(.cl-widen[aria-pressed="true"]) {
+	grid-template-columns: minmax(0, 66fr) minmax(23rem, 34fr);
+}
+[data-answer-workspace] [data-testid="practice-dock"] [data-answer-panes]:not([hidden]) {
+	min-height: min(var(--dock-max-h, 72dvh), clamp(17rem, 42dvh, 26rem));
+}
 [data-answer-workspace] :is([data-answer-prompt], [data-answer-options], [data-answer-editor]) {
 	min-width: 0; min-height: 0; scrollbar-width: thin;
 }
@@ -161,9 +179,7 @@
 		padding: .3rem calc(var(--page-gutter) - .15rem) .8rem;
 	}
 	& [data-answer-options]:has([data-long-options]) {
-		/* Long alternatives get a scrolling list. Leave the stem a fourth
-		   line at larger reading sizes, including its closing question. */
-		max-height: clamp(10.5rem, calc(var(--dock-max-h, 72dvh) - 3.2rem - 6.6 * var(--lh-prose-size, 1rem)), calc(var(--dock-max-h, 72dvh) * .61));
+		max-height: clamp(10.5rem, calc(var(--dock-max-h, 72dvh) - var(--stem-height, 11rem) - 1.75rem), calc(var(--dock-max-h, 72dvh) * .72));
 	}
 	& [data-question-options] {
 		overflow: auto; scrollbar-width: thin; padding: .15rem; min-height: 0;
@@ -261,14 +277,32 @@
 	[data-answer-panes] [data-prompt-title] { padding-block: .32rem; margin-bottom: .4rem; }
 	[data-answer-panes] [data-answer-footer] { padding: .3rem .55rem; }
 	[data-answer-workspace] [data-answer-prompt] { padding-block: .55rem 0; }
+	[data-answer-workspace] [data-answer-panes]:has([data-long-options]) {
+		grid-template-columns: minmax(0, 58fr) minmax(24rem, 42fr);
+		& [data-answer-options] {
+			max-height: clamp(10.5rem, calc(var(--dock-max-h, 72dvh) - var(--stem-height, 11rem) - 1rem), calc(var(--dock-max-h, 72dvh) * .72));
+		}
+		& [data-prompt-title] { padding-block: 0; }
+		& [data-question-options] [data-kbdrow] { padding-block: .36rem; }
+	}
 	[data-answer-workspace] [data-prompt-title]:has(nav) { padding-block: .32rem; }
 	[data-answer-workspace] [data-answer-panes]:has([data-question-options]) [data-answer-options] { padding-block: .12rem .5rem; }
 }
-@media (max-width: 480px) {
-	[data-prompt-title]:has(nav) > span > span {
+[data-prompt-title] nav button > svg { display: none; }
+/* At high zoom a two-row sticky index could fill the complete scroller.
+   Keep the full question label for assistive technology. */
+@media (max-width: 27rem), (max-height: 30rem) {
+	[data-answer-panes] [data-prompt-title]:has(nav) > span {
 		position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden;
 	}
-	[data-prompt-title]:has(nav) { gap: .24rem; }
+	[data-answer-panes] [data-prompt-title]:has(nav) { padding-block: .18rem; }
+	[data-prompt-title] nav { width: 100%; flex-wrap: nowrap; }
+	[data-prompt-title] nav button {
+		display: grid; place-items: center; min-width: 0; flex: 1; padding-inline: 0;
+		min-height: max(28px, 1.4rem);
+	}
+	[data-prompt-title] nav button > span { display: none; }
+	[data-prompt-title] nav button > svg { display: block; width: 1em; height: 1em; }
 }
 html:is([data-lh-theme="chimpland"], [data-lh-theme="chimpland-paper"]) {
 	[data-answer-panes] [data-answer-editor] .uppercase:has(+ .voice-field) {
@@ -290,4 +324,111 @@ html:is([data-lh-theme="chimpland"], [data-lh-theme="chimpland-paper"]) {
 	[data-answer-panes] [data-question-options] [data-kbdrow][aria-checked="true"] {
 		border-color: var(--page-ink); box-shadow: inset 0 0 0 .5px var(--page-ink);
 	}
+}
+
+/* A large font in a narrow window can leave just a few letters beside
+   Dictate. Its mic keeps the same accessible name and pointer target. */
+@container notebook-entry (max-width: 18rem) {
+	[data-answer-panes] .voice-field .voice-start-answer {
+		padding: 0; width: 2rem; right: .4rem; top: .36rem;
+	}
+	[data-answer-panes] .voice-start-answer span { display: none; }
+	[data-answer-panes] .voice-start-answer svg { width: max(17px, .88rem); height: auto; }
+	[data-answer-panes] [data-answer-editor] .uppercase:has(+ .voice-field .voice-start-answer) {
+		min-height: 2.75rem; padding-inline: .55rem 2.8rem; overflow-wrap: normal;
+	}
+	html:is([data-lh-theme="chimpland"], [data-lh-theme="chimpland-paper"])
+	[data-answer-panes] [data-answer-editor] .uppercase:has(+ .voice-field .voice-start-answer) {
+		display: flex; align-items: center; font-size: min(1.4rem, 12cqi); padding-block: .25rem;
+	}
+}
+
+/* A movable reference while writing. Keep the bookmark reachable even for
+   an equation wider than the page. The preview contains no editable text. */
+[data-answer-editor] .voice-preview {
+	position: relative; margin: 0; padding: .2rem .55rem;
+	border-radius: 0; border-block: 1px solid var(--page-edge);
+	color: var(--foreground); font-size: var(--lh-prose-size); overscroll-behavior: contain;
+	background-color: color-mix(in srgb, var(--page-wash) 64%, var(--card));
+}
+[data-answer-editor] .voice-preview > div:not([hidden]) {
+	display: flex; width: 100%; min-width: 0; align-items: baseline; gap: .42rem;
+}
+[data-answer-editor] .voice-preview > div > span { min-width: 0; overflow-wrap: anywhere; }
+[data-answer-editor] .voice-preview small {
+	font: 500 .76rem/1.42 var(--font-ui); padding-block: .12rem;
+}
+[data-answer-editor] .voice-preview .voice-origin { color: var(--muted-foreground); }
+[data-answer-editor] .voice-preview .voice-bookmark {
+	position: sticky; top: 0; flex: none; gap: .26rem; min-height: 1.85rem; min-width: 1.85rem;
+	align-self: flex-start; justify-content: center; font: 500 .78rem/1.3 var(--font-ui);
+	color: var(--muted-foreground); border-radius: .42rem;
+}
+.voice-preview .voice-bookmark:is(:hover,:focus-visible,[aria-pressed="true"]) {
+	color: var(--page-ink); background: var(--page-wash); outline-offset: -2px;
+}
+.voice-preview .voice-bookmark[aria-pressed="true"] { padding-inline: .36rem; }
+.voice-preview[data-held] { box-shadow: inset 3px 0 var(--page-ink); }
+[data-answer-editor] .voice-preview .voice-equation :is(.katex, .katex-html) { white-space: normal; line-height: 1.54; }
+[data-answer-editor] .voice-preview .voice-equation .base { white-space: nowrap; }
+[data-answer-editor] .voice-preview .voice-equation .katex-html { display: inline; }
+[data-answer-editor] .voice-native-actions { align-items: center; flex-wrap: wrap; }
+[data-answer-editor] .voice-graph-link {
+	border-radius: .55rem; color: var(--page-ink); margin-inline-end: auto;
+	font: 500 .8rem/1.4 var(--font-ui); padding: .34rem .65rem;
+}
+[data-answer-editor] .voice-graph-link:hover { background: var(--page-wash); }
+[data-answer-editor] .voice-native-actions button { min-height: 1.55rem; }
+
+/* Facing pages share one baseline, tab stops and a margin rule. */
+[data-answer-panes] [data-prompt-title] nav button[aria-current] {
+	color: var(--card); background: var(--page-ink);
+}
+[data-prompt-title] nav button:focus-visible { box-shadow: inset 0 0 0 3px var(--card); }
+[data-answer-panes] [data-answer-options] [data-kbdrow] { scroll-margin-block: .18rem; }
+[data-answer-panes] [data-prompt-text] .lh-prose { line-height: max(1.52, var(--lh-prose-leading)); }
+[data-answer-panes] [data-prompt-text] .lh-prose > p { text-wrap: pretty; }
+[data-reading-complete]:not(:focus-within) [data-voice-field] { min-width: 0; }
+[data-reading-complete]:not(:focus-within) > .uppercase { overflow-wrap: anywhere; max-width: 44%; }
+@media (max-width: 420px) {
+	[data-reading-complete]:not(:focus-within) { gap: .36rem; padding: .34rem .52rem; }
+	[data-reading-complete]:not(:focus-within) > .uppercase {
+		max-width: 43%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+	}
+}
+html:is([data-lh-theme="chimpland"], [data-lh-theme="chimpland-paper"]) {
+	[data-testid="reading-thinking-field"] {
+		border-radius: .4rem .7rem .7rem .4rem; border-inline-start: 3px solid var(--lh-accent);
+		background: var(--cl-inset);
+	}
+	[data-testid="reading-thinking-field"] > .uppercase {
+		color: var(--lh-accent); font: 500 .8rem/1.4 var(--font-ui); text-transform: none; letter-spacing: 0;
+	}
+	[data-answer-panes] [data-prompt-title] > span { gap: .45rem; }
+	[data-answer-panes] [data-prompt-title] nav {
+		padding: .14rem; border-radius: .64rem; gap: .05rem; background: var(--cl-inset); border: 1px solid var(--cl-edge);
+	}
+	[data-answer-panes] [data-prompt-title] nav button { border-radius: .43rem; }
+	[data-answer-panes] [data-prompt-title] nav button:not([aria-current]):hover { color: var(--foreground); background: var(--cl-tint); }
+	[data-answer-panes] [data-answer-footer] { background: var(--cl-inset); }
+	[data-answer-panes] [data-answer-footer] button:enabled { background: var(--cl-cta); color: var(--background); }
+	[data-answer-panes] [data-answer-footer] button:enabled:hover { background: var(--foreground); }
+	[data-answer-panes] [data-answer-footer] button:disabled { background: var(--cl-edge); color: var(--muted-foreground); opacity: 1; }
+	[data-question-options] [data-kbdrow][aria-checked] {
+		border-radius: .55rem; border-color: var(--cl-edge);
+	}
+	[data-question-options] [data-kbdrow][aria-checked="true"] {
+		background: var(--cl-tint); border-color: var(--lh-accent);
+	}
+	[data-question-options] [role=checkbox] .question-option-mark { border-radius: .28rem; }
+	[data-answer-panes] [data-kbdrow][aria-pressed="true"] {
+		background: var(--cl-tint); border: 1px dashed var(--page-ink); color: var(--page-ink);
+	}
+	.voice-step[data-located] .voice-index, .voice-value-list [data-located] .voice-reference { color: var(--lh-accent); font-weight: 650; }
+	.voice-paper .voice-value-list button[data-located] {
+		box-shadow: inset 2px 0 var(--lh-accent); background: var(--cl-tint);
+	}
+}
+@media (prefers-reduced-motion: no-preference) {
+	[data-prompt-title] nav button, .voice-bookmark, [data-answer-footer] button { transition: color .13s ease-out, background-color .13s ease-out; }
 }

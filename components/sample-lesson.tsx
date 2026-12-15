@@ -1,40 +1,21 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, BookOpen, Check, Mic, X } from "lucide-react";
-import { formatVoiceWork, motionAt } from "@/src/core";
+import { ArrowRight, BookOpen, Mic, PencilLine } from "lucide-react";
+import { formatVoiceWork, motionAt, type QuestionAnswerData } from "@/src/core";
+import { AnsweredCard } from "./answered-card";
 import { PathText } from "./file-path-chip";
-import { HostDialog } from "./host-dialog";
-import { useOptionalInteractionLayers } from "./interaction-layers";
-import { isInteractionScopeEligible } from "./plugin-input-focus";
+import { ReadingSwitch, useLessonReader } from "./lesson-reader";
+import { BananaCart } from "./sample-art";
+import { SampleRun } from "./sample-run";
+import { sampleSession } from "./sample-session";
+import { useAppearance } from "./settings/appearance";
 import { Illustration } from "./study/study-art";
 import { activities } from "./study/navigation";
 import { starter } from "./study/data";
-
-// Present a finished, fictional lesson outside the session store. The only
-// desktop write is the one-time flag, after the dialog has actually mounted.
-export function SampleLessonEntry() {
-	const [open, setOpen] = useState(false);
-	const button = useRef<HTMLButtonElement>(null);
-	const controller = useOptionalInteractionLayers();
-	useEffect(() => {
-		const bridge = window.lhVoice?.tutorial;
-		if (!bridge || !controller) return;
-		let active = true;
-		void bridge("pending").then(pending => {
-			if (pending && active && isInteractionScopeEligible(button.current, controller)) setOpen(true);
-		}).catch(() => { /* The manual entry is always available. */ });
-		return () => { active = false; };
-	}, [controller]);
-	return <>
-		<button type="button" ref={button} aria-haspopup="dialog" onClick={() => setOpen(true)}>
-			<BookOpen size={15} aria-hidden/>Sample lesson
-		</button>
-		<HostDialog open={open} onClose={() => setOpen(false)} aria-label="Sample lesson" frame={<div className="sample-lesson"/>}>
-			<SampleLesson close={() => setOpen(false)}/>
-		</HostDialog>
-	</>;
-}
+import { TopBar } from "./top-bar";
+import { MotionLink, VoiceNotebook } from "./voice-notebook";
 
 function Getaway() {
 	return <svg className="sample-cart" viewBox="0 0 330 178" aria-hidden="true" fill="none" strokeLinejoin="round" strokeLinecap="round">
@@ -44,26 +25,7 @@ function Getaway() {
 		<path d="M23 139Q68 91 129 131Q234 88 316 138Z" fill="#397968"/>
 		<g stroke="#44342b" strokeWidth="3">
 			<path d="M9 139Q148 137 322 139m-245 9h198m-163 8h46m44-1h16" stroke="currentColor" opacity=".52"/>
-			<g transform="rotate(-4 175 108)">
-				<path d="M145 100C126 92 128 82 100 80Q92 80 95 89L106 109" fill="#de7647"/>
-				<path d="M177 101C153 96 141 75 144 59L149 43 158 46 157 55Q178 103 246 45L255 49C252 88 212 110 177 101Z" fill="#ffd562"/>
-				<path d="M162 72Q184 112 239 64" stroke="#d69028" strokeWidth="3"/>
-				<path d="M146 42 150 34 161 38 158 46ZM246 46l5-6 7 4-3 6Z" fill="#8c5d36"/>
-				<path d="M200 79h.1m16-5h.1" strokeWidth="5"/>
-				<path d="M207 83q5 3 8-2"/>
-				<path d="M123 74Q101 55 106 38C69 37 65 72 90 71Q87 98 123 74Z" fill="#875033"/>
-				<circle cx="86" cy="60" r="12" fill="#f3bb80"/>
-				<path d="M99 40C122 34 129 47 128 58C142 64 134 75 122 79C117 89 105 91 96 81" fill="#895137"/>
-				<path d="M99 61Q99 45 113 52Q124 42 125 60C151 74 106 90 101 73Z" fill="#ffcf93"/>
-				<path d="M109 60h.1m13-3h.1" strokeWidth="4.2"/>
-				<ellipse cx="120" cy="69" rx="3.5" ry="4" fill="#44342b"/>
-				<path d="M93 79Q68 102 121 110L113 83" fill="#78c5ba"/>
-				<path d="M79 41 104 25 131 32 105 46Z" fill="#489488"/>
-				<path d="M83 40 79 55m0-4-4 5 5 2Z" fill="#ffd562"/>
-				<path d="M79 105 259 102 251 124 97 125Z" fill="#ec8754"/>
-				<path d="m101 113 62-1m72 0h10" stroke="#ffbd7b"/>
-				{[121,224].map(x => <g key={x}><circle cx={x} cy="129" r="12" fill="#534b42"/><circle cx={x} cy="129" r="5" fill="#ffe4ac"/></g>)}
-			</g>
+			<g transform="rotate(-4 175 108)"><BananaCart/></g>
 			<path d="m48 85 23-2m-40 19 36-4m-16 17 26-2m58-74 4-10m-13 0-2-9m147 50 12-3m-13 12 7 3" stroke="currentColor" strokeWidth="2.4"/>
 		</g>
 	</svg>;
@@ -92,31 +54,37 @@ function Feedback({ children }: {children: ReactNode}) {
 	return <div className="sample-reply"><Label>Tutor</Label>{children}</div>;
 }
 
-function Choices({ options, chosen, correct }: {options: string[]; chosen: number[]; correct: number[]}) {
-	return <ol className="sample-choices">{options.map((option, i) => {
-		const picked = chosen.includes(i), right = correct.includes(i);
-		return <li key={option} data-result={right ? "right" : picked ? "miss" : undefined}>
-			<span>{String.fromCharCode(65 + i)}</span><span>{option}</span>
-			{(picked || right) && <small>{right ? <Check size={15} aria-hidden/> : <X size={15} aria-hidden/>}
-				{picked ? right ? "Picked · correct" : "Picked · incorrect" : "Correct"}</small>}
-		</li>;
-	})}</ol>;
-}
+// Fictional, completed answers use the same disclosure, lettering, confidence
+// and feedback components as the transcript. Nothing goes to the chat store.
+const steady: QuestionAnswerData = {
+	kind: "quiz", tool: "quiz", questionType: "check",
+	questionText: "The cart holds steady at 6 m/s to the right. Which way is it accelerating?",
+	options: [{index: 1, label: "Right"}, {index: 2, label: "Left"}, {index: 3, label: "Neither. Its acceleration is zero."}],
+	optionOrder: {A: 1, B: 2, C: 3},
+	answers: [{index: 1, label: "Right", value: "Right"}], correctIndices: [3],
+	correct: false, dontKnow: false, confidence: 95,
+	explanation: "You found the direction of the velocity. Compare two readings a second apart. Both are 6 m/s right. Their difference is zero, so the acceleration is zero. The banana still travels six metres.",
+	answeredAt: "2026-01-01T12:00:00Z",
+};
+const braking: QuestionAnswerData = {
+	kind: "quiz", tool: "quiz", questionType: "check",
+	questionText: "The cart is still rolling right but slowing down. What’s true? Select all that apply.",
+	options: [{index: 1, label: "Velocity points right."}, {index: 2, label: "Acceleration is zero."}, {index: 3, label: "Acceleration points left."}],
+	optionOrder: {A: 1, B: 2, C: 3},
+	answers: [{index: 1, label: "Velocity points right.", value: "Right"}, {index: 3, label: "Acceleration points left.", value: "Left"}],
+	correctIndices: [1, 3], correct: true, dontKnow: false,
+	thinking: "Right is positive. Each new velocity is smaller, so the change is negative.",
+	explanation: "The velocity is positive and decreasing. Acceleration points left even while the cart rolls right.",
+	answeredAt: "2026-01-01T12:01:00Z",
+};
 
-type Work = ReturnType<typeof formatVoiceWork>;
-function Paper({ work }: {work: Work}) {
-	return <div className="sample-paper">
-		<ol>{work.steps.map((step, i) => <li key={i}>
-			<span aria-hidden="true">{step.line === undefined ? "↳" : String(step.line + 1).padStart(2, "0")}</span>
-			<div><PathText text={step.markdown}/>
-				{step.inferred ? <small>Inferred · preview only</small> : step.calculated ? <small>Calculated</small> : null}
-				{step.warning && <small>{step.warning}</small>}
-			</div>
-		</li>)}</ol>
-		{work.variables.length > 0 && <div className="sample-values"><Label>Values</Label>
-			{work.variables.map(v => <div key={v.id}><PathText text={"$" + v.label + " = " + v.value + "$"}/>
-				<span aria-label={"Line " + (v.line + 1)}>{String(v.line + 1).padStart(2, "0")}</span></div>)}
-		</div>}
+function Paper({ work, onGraph }: {work: ReturnType<typeof formatVoiceWork>; onGraph?: () => void}) {
+	const [closed, setClosed] = useState(false);
+	const [location, locate] = useState<{ line: number }>();
+	return <div className="sample-paper voice-field">
+		<VoiceNotebook work={work} value="" partial="" empty="" location={location}
+			onLocate={line => locate({line})} valuesClosed={closed} onToggleValues={() => setClosed(!closed)}/>
+		{onGraph && work.motion && <MotionLink motion={work.motion} label="Graph this launch" onOpen={onGraph}/>}
 	</div>;
 }
 
@@ -169,148 +137,180 @@ function StudyExamples() {
 
 const stops = ["First guess", "Notebook", "Practice", "Study room"];
 
-// No tutor, recorder, grading, game or session components are mounted in
-// this example. The only actions navigate the page or leave it.
-export function SampleLesson({close}: {close: () => void}) {
-	const book = useRef<HTMLElement>(null);
+// Render in the regular app frame without mounting a recorder, composer or
+// tutor. Navigation away is ordinary session navigation, including on Mac.
+export function SampleLesson() {
+	const [book, setBook] = useState<HTMLElement | null>(null);
+	const [chapter, setChapter] = useState(0);
+	const [notes, setNotes] = useState(true);
+	const context = useRef(null);
+	const { appearance } = useAppearance();
+	const reader = useLessonReader(sampleSession.id, appearance.transcriptMaxWidth, book, context);
 	useEffect(() => {
-		void window.lhVoice?.tutorial?.("seen").catch(() => {});
-	}, []);
-	function jump(i: number) {
-		const page = book.current?.querySelectorAll<HTMLElement>("[data-sample-stop]")[i];
-		page?.focus({preventScroll: true});
-		page?.scrollIntoView({block:"start"});
+		if (!book) return;
+		const headings = Array.from(book.querySelectorAll<HTMLElement>("[data-sample-stop]"));
+		function track() {
+			if (!book) return;
+			const edge = book.getBoundingClientRect().top + book.clientHeight * .25;
+			setChapter(Math.max(0, headings.findLastIndex(node => node.getBoundingClientRect().top <= edge)));
+		}
+		track();
+		book.addEventListener("scroll", track, {passive: true});
+		const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(track);
+		resize?.observe(book);
+		if (book.firstElementChild) resize?.observe(book.firstElementChild);
+		return () => {
+			book.removeEventListener("scroll", track);
+			resize?.disconnect();
+		};
+	}, [book]);
+	function jump(page?: HTMLElement | null, focus = page) {
+		if (!page || !book) return;
+		focus?.focus({preventScroll: true});
+		const gap = parseFloat(getComputedStyle(page).scrollMarginTop);
+		const frame = book.getBoundingClientRect();
+		const first = page.getBoundingClientRect().top - frame.top - gap;
+		// A large type size can make the whole calculation taller than
+		// the page. Keep the returning keyboard focus inside the viewport.
+		book.scrollTop += focus && focus !== page ? Math.max(first, focus.getBoundingClientRect().bottom - frame.bottom + gap) : first;
 	}
-	return <>
-		<header className="sample-top lh-drag">
-			<span role="heading" aria-level={1}><BookOpen size={18} aria-hidden/>Sample lesson</span>
-			<nav aria-label="Jump to an example">{stops.map((title,i) =>
-				<button type="button" key={title} onClick={() => jump(i)}>{title}</button>)}</nav>
-			<button type="button" className="sample-close" onClick={close}>Close<X size={17} aria-hidden/></button>
-		</header>
-		<main className="sample-scroll" ref={book} tabIndex={0} aria-label="Completed sample lesson">
-			<article>
-				<header className="sample-intro" tabIndex={-1} data-sample-stop="">
-					<div>
-						<Label>Physics &nbsp; / &nbsp; A worked example</Label>
-						<h1>The runaway banana</h1>
-						<p>Pip ordered one banana with same-day delivery. He forgot to specify a stopping point.</p>
-					</div>
-					<Getaway/>
-				</header>
-				<div className="sample-key"><BookOpen size={18} aria-hidden/><span>Just read along. All the thinking and answers are filled in. Nothing here counts toward your progress.</span></div>
+	const launch = () => jump(book?.querySelector<HTMLElement>(".sample-run"));
+	function backToWork() {
+		const link = book?.querySelector<HTMLButtonElement>(".voice-graph-link");
+		jump(link?.closest<HTMLElement>(".sample-paper"), link);
+	}
+	return <div data-page-frame="" data-notebook-page="" data-session-surface="" data-reading-view={reader.reading || undefined} className="flex h-dvh min-w-0">
+		<div className="sample-lesson" data-notes={notes}>
+			<TopBar>
+				<span className="min-w-0 flex-1 truncate font-title" data-plugin-chrome-title="">{sampleSession.title}</span>
+				<button type="button" className="sample-notes lh-no-drag" aria-pressed={notes}
+					aria-label="Handwritten notes" title={notes ? "Hide handwritten notes" : "Show handwritten notes"}
+					onClick={() => setNotes(!notes)}><PencilLine size={16} aria-hidden/><span>Notes</span></button>
+				<ReadingSwitch reading={reader.reading} toggle={reader.toggle}/>
+			</TopBar>
+			<nav className="sample-top" aria-label="Lesson sections">{stops.map((title,i) =>
+				<button type="button" key={title} aria-current={chapter === i ? "location" : undefined}
+					onClick={() => jump(book?.querySelectorAll<HTMLElement>("[data-sample-stop]")[i])}>
+					<span aria-hidden="true">0{i + 1}</span>{title}
+				</button>)}</nav>
+			<main className="sample-scroll" ref={setBook} tabIndex={0} aria-label="Completed sample lesson">
+				<article>
+					<header className="sample-intro" tabIndex={-1} data-sample-stop="">
+						<div>
+							<Label>Sample lesson &nbsp; / &nbsp; Physics</Label>
+							<h1>{sampleSession.title}</h1>
+							<p>Pip ordered one banana with same-day delivery. He forgot to specify a stopping point.</p>
+						</div>
+						<Getaway/>
+					</header>
+					<div className="sample-key"><BookOpen size={18} aria-hidden/><span>Pip’s work is filled in. Explore without affecting your progress.</span>
+						<button type="button" onClick={launch}>
+							Try the launch <ArrowRight size={16} aria-hidden/>
+						</button></div>
 
-				<Row note="Say what you’re thinking here, even before the question.">
-					<p>The cart rolls straight to the right. <strong>Velocity</strong> tells us how fast and which way. <strong>Acceleration</strong> tells us how velocity changes each second.</p>
-					<div className="sample-thought">
-						<Label>Thinking while reading</Label>
-						<p>It’s moving pretty fast. I bet the acceleration points right too. I’m almost sure. Famous last words.</p>
-					</div>
-				</Row>
-				<Row note="“A” just picks it. “Submit A” sends it.">
-					<div className="sample-question">
-						<Label>“Show question” · Single choice</Label>
-						<h2>The cart holds steady at 6 m/s to the right. Which way is it accelerating?</h2>
-						<Choices options={["Right", "Left", "Neither. Its acceleration is zero."]} chosen={[0]} correct={[2]}/>
+					<Row note="Say what you’re thinking here, even before the question.">
+						<p>The cart rolls straight to the right. <strong>Velocity</strong> tells us how fast and which way. <strong>Acceleration</strong> tells us how velocity changes each second.</p>
+						<div className="sample-thought">
+							<Label>Thinking while reading</Label>
+							<p>It’s moving pretty fast. I bet the acceleration points right too. I’m almost sure. Famous last words.</p>
+						</div>
+					</Row>
+					<Row note="“A” just picks it. “Submit A” sends it.">
+						<AnsweredCard answer={steady}/>
 						<Said>“Submit A with 95 percent confidence.”</Said>
-					</div>
-				</Row>
-				<Row note="Missed it? Look for a new example that tests just that step.">
-					<Feedback>
-						<p><strong>You found the direction of the velocity.</strong> Now compare two readings, a second apart. The cart goes 6 m/s right in both. Subtract them and you get zero change, so the acceleration is zero. The banana still travels six metres.</p>
-						<p>One more try, with brakes this time.</p>
-					</Feedback>
-					<div className="sample-question">
-						<Label>Follow-up · Select all that apply</Label>
-						<h2>The cart is still rolling right but slowing down. What’s true?</h2>
-						<Choices options={["Velocity points right.", "Acceleration is zero.", "Acceleration points left."]} chosen={[0,2]} correct={[0,2]}/>
+					</Row>
+					<Row note="Missed it? Look for a new example that tests just that step.">
+						<Feedback><p>One more try, with brakes this time.</p></Feedback>
+						<AnsweredCard answer={braking}/>
 						<Said>“Submit answers A and C.”</Said>
-						<p>My reasoning — right is positive. Each new velocity is smaller, so the change is negative.</p>
-					</div>
-				</Row>
-				<Row note="Ask a side question about a passage without leaving the lesson.">
-					<div className="sample-side"><Label>Side question</Label>
-						<p><strong>Can it accelerate while stopped?</strong></p>
-						<p>Yes. A tossed banana has zero vertical velocity for an instant at the top, but gravity still accelerates it downward.</p>
-					</div>
-				</Row>
+					</Row>
+					<Row note="Ask a side question about a passage without leaving the lesson.">
+						<div className="sample-side"><Label>Side question</Label>
+							<p><strong>Can it accelerate while stopped?</strong></p>
+							<p>Yes. A tossed banana has zero vertical velocity for an instant at the top, but gravity still accelerates it downward.</p>
+						</div>
+					</Row>
 
-				<h2 className="sample-chapter" tabIndex={-1} data-sample-stop=""><span>02</span>The notebook</h2>
-				<Row note="Say “part A” to start a section. “Show question part B” brings that prompt back.">
-					<Label>Free response · Show your work</Label>
-					<h3>How hard did Pip push to get it moving?</h3>
-					<p>Rewind to the launch. The loaded cart has a mass of 500 g. It accelerates uniformly from rest to 6 m/s in 3 seconds on a level, frictionless track.</p>
-					<p><strong>(a)</strong> Find the acceleration. <strong>(b)</strong> Find the horizontal push. Include units.</p>
-				</Row>
-				<Row note="Values remember your givens. Pick one to find the line that set it.">
-					<Label>Thinking · Part A</Label>
-					<p>I’ll take right as positive and divide the change in velocity by elapsed time. The banana has declined to comment.</p>
-					<Said>“Initial velocity is zero meters per second.” “Final velocity is six meters per second.” “Time is three seconds.” “Calculate acceleration.”</Said>
-					<Paper work={sprint}/>
-					<p className="sample-tip">“Change time to two seconds” gives 3 m/s². “Undo” restores 3 seconds and 2 m/s². Select a line number to edit the words behind the math, or use the pencil to see every line.</p>
-				</Row>
-				<Row note="A suggestion stays out of your answer until you say “include calculation.”">
-					<Label>Work · Part B</Label>
-					<p>The push is the only horizontal force. I need mass in kilograms. Five hundred grams is half a kilogram.</p>
-					<Paper work={push}/>
-					<Said>“Include calculation.” Then “submit answer.”</Said>
-					<Feedback>
-						<p><strong>Both parts check out.</strong> The velocity increases by 2 m/s every second. Multiplying by 0.5 kg gives 1 N to the right. Leaving the mass at 500 and treating it as kilograms would make this a very different banana.</p>
-					</Feedback>
-				</Row>
-				<Row note="“This” saves the last result. “Distance of one” gives it a subscript.">
-					<Label>Scratch work · A shortcut</Label>
-					<h3>Five laps of 32 metres, split into four equal legs. How long is each leg?</h3>
-					<Said>“Five times thirty-two.” “Distance of one equals this.” “Distance one divided by four.”</Said>
-					<Paper work={shortcut}/>
-					<p>Each leg is 40 metres. “Show distance one” jumps to its definition. “Back to work” returns to the last line. “Use saved values” brings saved definitions back into that notebook.</p>
-				</Row>
+					<h2 className="sample-chapter" tabIndex={-1} data-sample-stop=""><span>02</span>The notebook</h2>
+					<Row note="Say “part A” to start a section. “Show question part B” brings that prompt back.">
+						<Label>Free response · Show your work</Label>
+						<h3>How hard did Pip push to get it moving?</h3>
+						<p>Rewind to the launch. The loaded cart has a mass of 500 g. It accelerates uniformly from rest to 6 m/s in 3 seconds on a level, frictionless track.</p>
+						<p><strong>(a)</strong> Find the acceleration. <strong>(b)</strong> Find the horizontal push. Include units.</p>
+					</Row>
+					<Row note="Values remember your givens. Pick one to find the line that set it.">
+						<Label>Thinking · Part A</Label>
+						<p>I’ll take right as positive and divide the change in velocity by elapsed time. The banana has declined to comment.</p>
+						<Said>“Initial velocity is zero meters per second.” “Final velocity is six meters per second.” “Time is three seconds.” “Calculate acceleration.”</Said>
+						<Paper work={sprint} onGraph={launch}/>
+						<p className="sample-tip">“Change time to two seconds” gives 3 m/s². “Undo” restores 3 seconds and 2 m/s². In your own notebook, select a line number to edit the words behind the math, or use the pencil to see every line.</p>
+					</Row>
+					<Row note="A suggestion stays out of your answer until you say “include calculation.”">
+						<Label>Work · Part B</Label>
+						<p>The push is the only horizontal force. I need mass in kilograms. Five hundred grams is half a kilogram.</p>
+						<Paper work={push}/>
+						<Said>“Include calculation.” Then “submit answer.”</Said>
+						<Feedback>
+							<p><strong>Both parts check out.</strong> The velocity increases by 2 m/s every second. Multiplying by 0.5 kg gives 1 N to the right. Leaving the mass at 500 and treating it as kilograms would make this a very different banana.</p>
+						</Feedback>
+					</Row>
+					{sprint.motion && !("warning" in sprint.motion) && <Row note="Try two seconds. Double the push. What changes about the distance?">
+						<SampleRun run={sprint.motion} onBack={backToWork}/>
+					</Row>}
+					<Row note="“This” saves the last result. “Distance of one” gives it a subscript.">
+						<Label>Scratch work · A shortcut</Label>
+						<h3>Five laps of 32 metres, split into four equal legs. How long is each leg?</h3>
+						<Said>“Five times thirty-two.” “Distance of one equals this.” “Distance one divided by four.”</Said>
+						<Paper work={shortcut}/>
+						<p>Each leg is 40 metres. “Show distance one” jumps to its definition. “Back to work” returns to the last line. “Use saved values” brings saved definitions back into that notebook.</p>
+					</Row>
 
-				<h2 className="sample-chapter" tabIndex={-1} data-sample-stop=""><span>03</span>Practice without the training wheels</h2>
-				<Row note="Type v(3) or say “velocity at three.” Both use the function above.">
-					<Label>Practice · Functions</Label>
-					<h3>During the launch, velocity in m/s is twice the time in seconds. What’s the reading after 3 seconds?</h3>
-					<Said>“Velocity as a function of time equals two times t.” “What is v of three?”</Said>
-					<Paper work={velocity}/>
-					<p>That’s 6 m/s, matching the cart’s final speed. In a practice lesson, “next problem” moves on when the tutor offers another problem.</p>
-				</Row>
-				<Row note="Pause mid-equation. The dots mean you can keep going. Say “end equation” when ready.">
-					<Label>Transfer · A different kind of delivery</Label>
-					<h3>Balloon B flies east at 3 m/s and up at 4 m/s. Speed?</h3>
-					<p>I almost added them. East and up are perpendicular, so these are the legs of a right triangle.</p>
-					<Said>“Final velocity of B equals three i hat plus four j hat.” “Square root of open bracket … three squared plus four squared … close bracket.”</Said>
-					<Paper work={drift}/>
-					<p><strong>Answer</strong> &nbsp;5 m/s. The balloon is now offering air delivery.</p>
-				</Row>
-				<Row note="A model edit changes the draft. You still decide what to send.">
-					<div className="sample-thought">
-						<Label>Before sending · Check the wording</Label>
-						<p>My draft said “the sides are like a corner.”</p>
-						<Said>“Edit my work, use the geometry term for a right angle.”</Said>
-						<Label>Example model edit · Check this line</Label>
-						<p>“The two velocity components are perpendicular.”</p>
-					</div>
-					<p className="sample-tip">Model edits send your draft and instruction to your Strong model. For a local fix, say “change line two to five meters per second.” Clear, undo and redo work on the open draft.</p>
-				</Row>
+					<h2 className="sample-chapter" tabIndex={-1} data-sample-stop=""><span>03</span>Practice without the training wheels</h2>
+					<Row note="Type v(3) or say “velocity at three.” Both use the function above.">
+						<Label>Practice · Functions</Label>
+						<h3>During the launch, velocity in m/s is twice the time in seconds. What’s the reading after 3 seconds?</h3>
+						<Said>“Velocity as a function of time equals two times t.” “What is v of three?”</Said>
+						<Paper work={velocity}/>
+						<p>That’s 6 m/s, matching the cart’s final speed. In a practice lesson, “next problem” moves on when the tutor offers another problem.</p>
+					</Row>
+					<Row note="Pause mid-equation. The dots mean you can keep going. Say “end equation” when ready.">
+						<Label>Transfer · A different kind of delivery</Label>
+						<h3>Balloon B flies east at 3 m/s and up at 4 m/s. Speed?</h3>
+						<p>I almost added them. East and up are perpendicular, so these are the legs of a right triangle.</p>
+						<Said>“Final velocity of B equals three i hat plus four j hat.” “Square root of open bracket … three squared plus four squared … close bracket.”</Said>
+						<Paper work={drift}/>
+						<p><strong>Answer</strong> &nbsp;5 m/s. The balloon is now offering air delivery.</p>
+					</Row>
+					<Row note="A model edit changes the draft. You still decide what to send.">
+						<div className="sample-thought">
+							<Label>Before sending · Check the wording</Label>
+							<p>My draft said “the sides are like a corner.”</p>
+							<Said>“Edit my work, use the geometry term for a right angle.”</Said>
+							<Label>Example model edit · Check this line</Label>
+							<p>“The two velocity components are perpendicular.”</p>
+						</div>
+						<p className="sample-tip">Model edits send your draft and instruction to your Strong model. For a local fix, say “change line two to five meters per second.” Clear, undo and redo work on the open draft.</p>
+					</Row>
 
-				<h2 className="sample-chapter" tabIndex={-1} data-sample-stop=""><span>04</span>Study room</h2>
-				<Row note="Say “open study room” then “activity six.” Say “back to lesson” before sending work.">
-					<p>Eight ways to revisit an idea. Here’s what a round might look like in each one.</p>
-				</Row>
-				<StudyExamples/>
-				<Row note="Find this whole example again on Home under “Sample lesson.”">
-					<div className="sample-outro">
-						<Label>Back at the fruit stand</Label>
-						<h2>Banana delivered. Brakes ordered.</h2>
-						<p>On Home, connect a tutor model for lessons. Choose Teach or Practice. Attach notes with the paperclip or pick material from the knowledge graph for practice.</p>
-						<p>Type a topic or choose Start talking (⌘D on Mac). The calculator works without a model. On this Mac uses local speech. Deepgram sends audio to the cloud.</p>
-						<Said>“Teach me about friction.” “Start session.” Then “confirm.”</Said>
-						<p>Starting a lesson or sending a message by voice asks for confirmation. <strong>“Submit answer” sends a real answer immediately.</strong> Say “literal” first to write the command instead.</p>
-						<p className="sample-tip">“Reading view” narrows the text. “Next section” moves between tutor headings. “Show commands” lists local shortcuts. “Pause” keeps the mic listening for “resume”. “Stop listening” turns it off. “Resume last lesson” reopens your latest lesson from Home.</p>
-						<button type="button" className="sample-finish" onClick={close}>Back to Home<ArrowRight size={18} aria-hidden/></button>
-					</div>
-				</Row>
-			</article>
-		</main>
-	</>;
+					<h2 className="sample-chapter" tabIndex={-1} data-sample-stop=""><span>04</span>Study room</h2>
+					<Row note="Say “open study room” then “activity six.” Say “back to lesson” before sending work.">
+						<p>Eight ways to revisit an idea. Here’s what a round might look like in each one.</p>
+					</Row>
+					<StudyExamples/>
+					<Row note="Find me in Sessions under “The runaway banana.”">
+						<div className="sample-outro">
+							<Label>Back at the fruit stand</Label>
+							<h2>Banana delivered. Brakes ordered.</h2>
+							<p>On Home, connect a tutor model for lessons. Choose Learn or Practice. Attach notes with the paperclip or pick material from the knowledge graph for practice.</p>
+							<p>Type a topic or choose Start talking (⌘D on Mac). The calculator works without a model. On this Mac uses local speech. Deepgram sends audio to the cloud.</p>
+							<Said>“Teach me about friction.” “Start session.” Then “confirm.”</Said>
+							<p>Starting a lesson or sending a message by voice asks for confirmation. <strong>“Submit answer” sends a real answer immediately.</strong> Say “literal” first to write the command instead.</p>
+							<p className="sample-tip">“Reading view” narrows the text. “Next section” moves between tutor headings. “Show commands” lists local shortcuts. “Pause” keeps the mic listening for “resume”. “Stop listening” turns it off. “Resume last lesson” reopens your latest lesson from Home.</p>
+							<Link className="sample-finish" href="/">Back to Home<ArrowRight size={18} aria-hidden/></Link>
+						</div>
+					</Row>
+				</article>
+			</main>
+		</div>
+	</div>;
 }

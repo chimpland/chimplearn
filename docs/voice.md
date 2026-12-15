@@ -4,7 +4,9 @@
 
 Chimplearn is a voice-first Mac build of LearnHarness. You can use it as a calculator, keep your reasoning beside the math, or start a teaching or practice session. The knowledge graph and keyboard editors are still available.
 
-The first time a Mac profile opens this version, **The runaway banana** shows a completed lesson. Read Pip’s example, including the wrong guess, follow-up, notebook and eight Study room activities. The handwritten arrows appear only in the sample. Close it with **Escape** or **Close**. Reopen it with **Sample lesson** on Home. There’s no model, microphone or camera required. It adds no lessons, answers, saved values or progress. An empty file called `sample-lesson-seen` in the app’s support folder remembers that it opened.
+Look in **Sessions** under **All** or **Teaching** for **The runaway banana**. It’s built in, even on a new profile. Search for “banana” or open the worked example from Home. If you have recent lessons, choose **Open sample lesson** below them. Pip’s wrong guess, follow-up, notebook and eight Study room examples are filled in. Open an explanation or select a value to highlight the line that defined it. **Notes** toggles the handwritten arrows, which appear only in the sample.
+
+Choose **Try the launch** or **Graph this launch** under Pip’s calculation. Drag the time slider or use the arrow keys. **Compare pushes** shows velocity and distance for both pushes at the same instant. The solid line follows the push you selected. **Back to calculation** takes you to the work behind the graph. The sample requires no model, microphone or camera and saves no answers, values or progress.
 
 Say **“open study room”**, pause, then say **“activity six”** for the offline quest. **“What can I say?”** shows commands for the current screen. Say **“back to study room”** to [choose another activity by name or number](study-room.md#find-your-way-by-voice). Say **“back to lesson”** before sending work to your tutor.
 
@@ -14,27 +16,43 @@ Say **“Teach the chimp about tides”** to [teach Pip a topic of your choice](
 
 Say **“Watch my work”** to [read or dictate a page](study-room.md#put-your-paper-on-camera). The camera starts off. Say “select equations”, then **“quiz me on this page”** for local recall or “insert selected equations” to copy them into your notebook. Say “back to lesson” before submitting.
 
+## Starting and resuming
+
+Choose **Learn** or **Practice** beside the typing field. The sidebar’s **New lesson** and **New practice** shortcuts open the same draft in the mode you choose. Your text, equations and selected graph topics stay in this window while you look at another lesson. Sending starts a session. Reloading or closing the window clears the unsent draft.
+
+Choose **Resume** for your latest saved lesson. The numbers on Home match spoken commands such as “open lesson two”. In **Sessions**, **All**, **Teaching** and **Practice** filter the list. Search by title, move through matches with the arrow keys and press Enter to open one. Press Shift+F10 on a saved session or folder to open its menu.
+
 ## First session
 
 1. Open **Chimplearn** on an Apple Silicon Mac running macOS 26 or later. Chimplearn keeps the existing `~/Library/Application Support/LearnHarness Voice` profile, including imported lessons and model settings. The original LearnHarness installation uses its own profile.
 2. For local work, choose **Start talking** and allow microphone access. **On this Mac** uses Apple speech recognition. macOS may need to download speech assets for the selected language. Wait for **Listening**. English is the default and the spoken commands and math grammar are in English.
-3. For lessons or model edits, choose **Use Gemini 4 Neon** on an empty profile if your Antigravity CLI is already signed in. This enables Antigravity and selects Neon with low thinking for Strong, Cheap and Vision. The installation check verifies the CLI version only. Your provider controls access, quota and billing. **Other providers** opens normal model setup.
+3. In a narrow window, expand **Tutor setup**. For lessons or model edits, choose **Use Gemini 4 Neon** on an empty profile if your Antigravity CLI is already signed in. This enables Antigravity and selects Neon with low thinking for Strong, Cheap and Vision. The installation check verifies the CLI version only. Your provider controls access, quota and billing. **Other providers** opens normal model setup.
 4. Say “Practice mode”, pause, and say “Help me practice constant acceleration.” Then say “Start session”. Check the draft and say “Confirm” as a separate utterance.
 5. After a reply, the mic resumes in the active lesson if **Resume the mic after tutor replies** is checked. Turn that off to restart manually. You can cancel a pending restart. Hidden pages release capture.
 
 Chimplearn opens with the microphone off. Choose **Start talking** or use the default Mac shortcut **⌘D**. The notebook replaces the home shortcuts, recent lessons and speech picker while you work. You can still say “resume physics” or “open study room.” Stop listening and close the notebook to return to the home controls. Your draft stays in the typing field.
 
+## Providers and models
+
+Open **Settings → Providers** to connect an account, add an API key or change dictation. The links at the top jump to each group. In a small window, switch sections in the title bar. **Settings → Agent** shows the Strong, Cheap and Vision roles and what each one does.
+
+Press **⌘K** to search models without leaving your draft. Check the heading before choosing. **New sessions** changes your Strong default. **This session** changes only the lesson you’re in. If multiple providers offer a model, use **All providers** to narrow the list. The check mark identifies the saved choice. **Esc** returns to your writing without making a change.
+
+If the list fails to load, choose **Retry**. When there are no models, **Open Providers** takes you to connection settings. A search with no matches also offers **Refresh** to check for new models on supported providers. See [Keyboard shortcuts](keyboard.md#settings-and-model-menus) for menu controls and rebinding.
+
 ## Appearance
 
 Chimplearn opens in **Chimpland** unless you already chose a theme. To switch to the light version, go to **Settings → Appearance → Chimpland Paper**. Both themes use Lexend Deca for controls, Computer Modern for lesson titles and Reenie Beanie for handwritten notes. The fonts are bundled with the app. To change just the reading text, pick a **Reading font** in Appearance.
 
-When there’s room, the question and choices sit on the left with your work on the right. On a quiz, confidence stays just below the choices. Resizing the window or opening a sidebar can stack the two panes. Your draft stays in place. Click the compact reading notes to expand them again.
+When there’s room, the question and choices sit on the left with your work on the right. On a quiz, confidence stays just below the choices. If the choices are long, **Widen question** gives them more space. **Restore split** returns that space to your notebook. Resizing the window or opening a sidebar can stack the two panes. Your draft stays in place. Click the compact reading notes to expand them again.
 
 For a long question, say **“scroll question down”** or **“go to the top of the question”**. Say **“scroll choices down”** to move through the options. On a short screen you can also scroll the whole card to reach its controls.
 
 Use the book button in the lesson header or say **“reading view”** to bring the tutor’s text into a comfortable column. Say **“wide view”** to return to the width in Appearance. The switch lasts for this session view. If you’ve set a custom transcript width, it takes precedence when you open a lesson.
 
-Wide windows show **In this lesson** when there are at least two tutor headings and enough space above the answer box. The numbers follow the actual headings in reading order. Go back by saying **“previous section”**, **“next section”** or **“go to section two”**. These commands also work without the visible list. Say “literal” before the words to write them into your answer instead.
+Wide windows show **In this lesson** when there are at least two tutor headings and enough space above the answer box. When the index won’t fit beside the text, use the numbered list in the header. The numbers follow the headings in reading order. Move between them by saying **“previous section”**, **“next section”** or **“go to section two”**. These commands also work without the visible list. Say “literal” before the words to write them into your answer instead.
+
+In a live lesson, **F6** moves between groups of controls. **Shift+F6** goes backward. While visiting the controls, use **Tab** and **Shift+Tab** to step through them. For an equation or table that extends past the column, use **←** and **→** to read across it. Press **Esc** to return to where you were typing. Your custom shortcut assignments take priority.
 
 ## The notebook
 
@@ -46,7 +64,9 @@ Type an expression in your answer, or click a line number to select the original
 
 Say **“go to line eleven”** to look back without changing your answer. Say **“change line eleven to time is four seconds”** to replace it. **“Back to work”** returns to the bottom, including any calculated result. You can also click a saved value to see the line where you defined it. Click **Values** or say **“hide values”** to make more room. **“Show values”** brings the list back.
 
-Scroll up to check an earlier step while you keep talking. The notebook holds your place. Select a value to see the line that defined it. Say **“back to work”** or scroll to the end to follow new lines again.
+Scroll to an earlier equation while you keep typing or talking. The notebook and **Values** keep your place. Scroll to the end to follow new lines again.
+
+When the typed preview has several equations, select the bookmark beside one to keep just that equation in view. **Show all** reveals the other equations again. This only changes the preview. Changing the bookmarked equation or closing the preview clears the bookmark.
 
 Say “final velocity of A equals three cosine thirty degrees i hat plus three sine thirty degrees j hat” to write a vector. For a direction, “arc tangent of five divided by one point three three nine seven” keeps the ratio together and gives about 75 degrees. Check the signs of both components when choosing the quadrant.
 
@@ -100,6 +120,8 @@ The same example works in separate steps. Pause briefly between each one so the 
 > Time is four seconds.
 >
 > Calculate acceleration.
+
+When your written or spoken values define a motion graph, **Graph my motion** opens it in Study. Use **Esc** to return to the notebook. If the measurements conflict or units are missing, **Check motion units and values** opens the warning instead.
 
 You can also give the equation first. Try “Acceleration equals final velocity minus initial velocity all over time.” Then provide the values. A unique supported result appears automatically. For ambiguous givens such as mass and velocity, specify “Calculate momentum” or “Find kinetic energy”.
 

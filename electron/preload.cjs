@@ -37,7 +37,6 @@ const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 if (process.argv?.includes("--lh-voice") && process.isMainFrame) {
 	contextBridge.exposeInMainWorld("lhVoice", {
-		tutorial: action => ipcRenderer.invoke("lh:tutorial", action),
 		cancelPage: () => ipcRenderer.invoke("lh:study:cancel"),
 		readPage: bytes => ipcRenderer.invoke("lh:study:page", bytes),
 		studyProgress: update => ipcRenderer.invoke("lh:study:progress", update),

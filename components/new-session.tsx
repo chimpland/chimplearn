@@ -4,9 +4,11 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { usePathname, useRouter } from "next/navigation";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
 import { RightPanelRegion, RightPanelRevealButton } from "./right-panel";
-import { Conversation, ConversationContent, ConversationEmptyState } from "@/components/ai-elements/conversation";
 import { Composer } from "@/components/composer";
 import { VoiceSetup } from "./voice-setup";
+import { useTopicPickerReturn } from "./voice-navigation";
+import { LessonModeSwitch, type LessonMode } from "./voice-landing";
+import { useOpeningDraft, type DraftPick } from "./voice-draft";
 import { VoiceField } from "./voice-field";
 import { VoiceSession, continueVoiceInto } from "./voice-session";
 import { DictationBar, joinDictation, useDictation } from "@/components/dictation";
@@ -25,16 +27,16 @@ import type { ChatSettings, GraphSnapshot } from "@/src/core";
 
 /** The draft's pick set (owner round 10): the SAME shape the home pick
  *  bar lifts — resolved nodes as the learner SAW them at pick time. */
-export type DraftPick = { id: string; name: string; statement: string };
+export type { DraftPick } from "./voice-draft";
 
 /**
  * The sessionless draft view at /chat/new (owner, 2026-09-13): "+ New
  * session" opens THIS, never a created record — a session comes to exist
  * only when the learner sends the first message, and that message becomes
  * the session's title (the exact create-then-redirect contract the home
- * composer established). Visually identical to a fresh chat: same header
- * (title + probe chip), the same empty state, the same composer blob +
- * stats dock. The draft's model control binds the strong slot (the
+ * composer established). The draft shares Home’s opening
+ * text, learning mode, graph picks and voice controls. Its model control
+ * binds the strong slot (the
  * new-session default); the created session is stamped from it
  * server-side (per-session models, owner 2026-09-28).
  */
@@ -87,6 +89,8 @@ export function DraftShell({
 	onMode,
 	picks = [],
 	onOpenPicker,
+	pickerStatus,
+	pickerOpen = false,
 	onClearPicks,
 	overlay,
 }: {
@@ -112,6 +116,8 @@ export function DraftShell({
 	 *  overlay over fetched snapshot data (owned by NewSession). */
 	picks?: DraftPick[];
 	onOpenPicker?: () => void;
+	pickerStatus?: "loading" | "failed";
+	pickerOpen?: boolean;
 	onClearPicks?: () => void;
 	/** THE PICKER SLOT (owner round 10b): the chain-table overlay hosts
 	 *  INSIDE the content column's relative container — the same law as
@@ -158,6 +164,7 @@ export function DraftShell({
 	/* Run end focuses the composer (owner, 2026-10-01): the hands are on
 	 * the keyboard from the stop — falling edge of `active` only. */
 	const composerInputRef = useRef<HTMLDivElement>(null);
+	const pickerTrigger = useTopicPickerReturn(pickerOpen, composerInputRef);
 	const dictationWasActiveRef = useRef(false);
 	useEffect(() => {
 		if (dictation.active) {
@@ -167,20 +174,14 @@ export function DraftShell({
 			if (isInteractionScopeEligible(composerInputRef.current, controller)) composerInputRef.current!.focus();
 		}
 	}, [dictation.active, controller]);
-	const composerControls = <StatsBar
+	const composerControls = <StatsBar emptyModelLabel="Choose model"
 		dictationSlot={dictation.active || dictation.error ? <DictationBar dictation={dictation} /> : undefined}
 		turns={[]}
+		leadingSlot={text.trim() && !dictation.active ? <span className="cl-send-hint">Enter to start · Shift + Enter for a new line</span> : undefined}
 	/>;
 
 	return (
-		/* CHROME-LESS CREATION SURFACE (owner round 11, 2026-10-05): the
-		 * drafts join home's register — no TopBar, no title (the serif title
-		 * always names a session; a draft has none). Home's proven pattern
-		 * verbatim: a drag mask first in the DOM, a floating reopen toggle
-		 * (the only pointer-events-auto spot), the empty state carrying the
-		 * orientation. The chain picker then owns the column top exactly
-		 * like the graph view's — no stacked bars. */
-		<div ref={frameRef} data-page-frame="" className="flex h-dvh min-w-0">
+		<div ref={frameRef} data-page-frame="" data-notebook-page="" className="flex h-dvh min-w-0">
 			<div className="relative flex min-w-0 flex-1">
 			{/* Window-drag strip — deliberately FIRST in the DOM (the mask
 			    law: no-drag subtraction resolves by DOM order, so every
@@ -188,35 +189,27 @@ export function DraftShell({
 			<div className="lh-drag absolute inset-x-0 top-0 h-13" aria-hidden="true" />
 			<div className="flex min-w-0 flex-1 flex-col">
 				<div ref={bodyRef} data-page-main-body="" className="relative flex min-h-0 flex-1">
-					{/* The pointer-events pattern (953b22b): the sticky wrapper is
-					    pointer-events-none so nothing here blocks the empty-state
-					    area; the blob and the stats row re-enable it themselves. */}
-					<div className="voice-home">
-						<div className="sr-only">
-						<Conversation className="h-full min-w-0 flex-1" initial="instant">
-							<ConversationContent className="min-h-full gap-0 p-0">
-								<ConversationEmptyState
-									title={mode === "practice" ? "New practice session" : "New session"}
-									description={
-										mode === "practice"
-											? "Pick nodes from your knowledge graph, describe what you want to practice, or bring your own problem."
-											: "Tell the tutor what you want to learn."
-									}
-								/>
-							</ConversationContent>
-						</Conversation>
-						</div>
-						<div className="w-full pb-4">
+					<div className="voice-home cl-draft">
+						<div className="voice-home-scroll">
 							<div className={DOCK}>
-								<ComposerActions
-									picker={(picks.length > 0 || mode === "practice") && (
-										<NodePickerControl count={picks.length} onOpen={onOpenPicker} onClear={onClearPicks} />
-									)}
-									setup={setupCta}
-								/>
-								{startError && <p role="alert" className="pointer-events-auto mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
 								<VoiceSession recorder={dictation}>
 								<VoiceField kind="topic" value={text} onChange={onChange} onSubmit={handleSend} version={mode} canSubmit={!busy && !!text.trim()}
+									draftMode={mode}
+									modeSwitch={onMode && <LessonModeSwitch mode={mode} onChange={onMode} disabled={busy}/>}
+									topicActions={<>
+										<ComposerActions
+											picker={(picks.length > 0 || mode === "practice") && (
+												<NodePickerControl triggerRef={pickerTrigger} count={picks.length} onOpen={onOpenPicker} onClear={onClearPicks}
+													disabled={busy || pickerStatus === "loading"}/>
+											)}
+											setup={setupCta}
+										/>
+										{pickerStatus === "loading" && <p role="status" className="cl-picker-status">Loading your graph…</p>}
+										{pickerStatus === "failed" && <p role="alert" className="cl-picker-status">
+											Couldn’t load your graph. You can still type a topic. <button type="button" onClick={onOpenPicker}>Retry</button>
+										</p>}
+										{startError && <p role="alert" className="pointer-events-auto mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
+									</>}
 									composerControls={composerControls}
 									onResume={busy ? undefined : onResume}
 									onAction={action => {
@@ -267,47 +260,71 @@ export function DraftShell({
 
 export function NewSession({ initialConfigured, mode: initialMode = "teach" }: { initialConfigured: boolean; mode?: "teach" | "practice" }) {
 	const router = useRouter();
-	const [mode, setMode] = useState(initialMode);
-	useEffect(() => setMode(initialMode), [initialMode]);
-	const [text, setText] = useState("");
+	const { text, setText, mode, setMode, picks, setPicks, starter, sent } = useOpeningDraft();
+	useEffect(() => setMode(initialMode), [initialMode, setMode]);
+	const changeMode = (next: LessonMode) => {
+		if (next === mode) return;
+		setMode(next);
+		// Keep the sidebar shortcuts and reloads in sync with manual and spoken changes.
+		router.replace(next === "practice" ? "/chat/new?mode=practice" : "/chat/new", { scroll: false });
+	};
 	/* The draft MIRROR ("nothing gets lost" round, 2026-10-01): the shell's
 	 * finish-first send calls THIS send after the dictation flush — which
 	 * landed via setState and may not have re-rendered yet. The send reads
 	 * the mirror; every write keeps it current. */
-	const textRef = useRef("");
+	const textRef = useRef(text);
+	useEffect(() => { textRef.current = text; }, [text]);
 	const applyText = (v: string) => {
 		textRef.current = v;
 		setText(v);
 	};
 	const [busy, setBusy] = useState(false);
 	const startingRef = useRef(false);
-	const starterRef = useRef(new SessionStarter());
 	const [startError, setStartError] = useState(false);
 	// THE PICK BAR (owner round 10): the draft's lifted pick set + the
 	// snapshot the standalone chain-table picker reads. Lazy — the graph
 	// is fetched on FIRST open only, then reused.
-	const [picks, setPicks] = useState<DraftPick[]>([]);
-	const picksRef = useRef<DraftPick[]>([]);
+	const picksRef = useRef(picks);
+	useEffect(() => { picksRef.current = picks; }, [picks]);
 	const applyPicks = (next: DraftPick[]) => {
 		picksRef.current = next;
 		setPicks(next);
 	};
 	const [pickerOpen, setPickerOpen] = useState(false);
 	const [snapshot, setSnapshot] = useState<GraphSnapshot | null>(null);
-	const openPicker = () => {
+	const [pickerStatus, setPickerStatus] = useState<"loading" | "failed">();
+	const graphRequest = useRef<AbortController | null>(null);
+	const canPick = mode === "practice" || picks.length > 0;
+	useEffect(() => {
+		if (!canPick) setPickerStatus(undefined);
+		return () => {
+			graphRequest.current?.abort();
+			graphRequest.current = null;
+		};
+	}, [canPick]);
+	const openPicker = async () => {
 		if (snapshot) {
 			setPickerOpen(true);
 			return;
 		}
-		void fetch("/api/graph")
-			.then((r) => r.json() as Promise<GraphSnapshot>)
-			.then((snap) => {
-				setSnapshot(snap);
-				setPickerOpen(true);
-			})
-			.catch(() => {
-				/* an unreachable graph leaves the draft usable — pickless */
-			});
+		if (graphRequest.current) return;
+		const controller = new AbortController();
+		graphRequest.current = controller;
+		setPickerStatus("loading");
+		try {
+			const response = await fetch("/api/graph", { signal: controller.signal });
+			if (!response.ok) throw Error();
+			const graph = await response.json() as GraphSnapshot;
+			if (!Array.isArray(graph.propositions) || !Array.isArray(graph.chains)) throw Error();
+			if (controller.signal.aborted) return;
+			setSnapshot(graph);
+			setPickerStatus(undefined);
+			setPickerOpen(true);
+		} catch {
+			if (!controller.signal.aborted) setPickerStatus("failed");
+		} finally {
+			if (graphRequest.current === controller) graphRequest.current = null;
+		}
 	};
 
 	// First-run gate (model-slots wave, owner 2026-09-20): the send
@@ -344,9 +361,10 @@ export function NewSession({ initialConfigured, mode: initialMode = "teach" }: {
 		setBusy(true);
 		setStartError(false);
 		void startDraftSession(draft, fetch, mode === "practice" ? "practice" : undefined, mode === "practice" ? picksRef.current : undefined,
-			starterRef.current, JSON.stringify(catalog?.slots.strong))
+			starter, JSON.stringify(catalog?.slots.strong))
 			.then((target) => {
 				if (target) {
+					sent(draft);
 					if (continueVoice) continueVoiceInto(target);
 					router.push(target);
 				}
@@ -357,7 +375,7 @@ export function NewSession({ initialConfigured, mode: initialMode = "teach" }: {
 				setBusy(false);
 				setStartError(true);
 			});
-	}, [router, configured, zeroKeys, catalog, mode]);
+	}, [router, configured, zeroKeys, catalog, mode, starter, sent]);
 
 	return (
 		<>
@@ -369,9 +387,11 @@ export function NewSession({ initialConfigured, mode: initialMode = "teach" }: {
 				onSend={send}
 				onResume={path => router.push(path)}
 				mode={mode}
-				onMode={setMode}
+				onMode={changeMode}
 				picks={picks}
 				onOpenPicker={openPicker}
+				pickerOpen={pickerOpen}
+				pickerStatus={pickerStatus}
 				onClearPicks={() => applyPicks([])}
 				overlay={
 					// THE PICKER (owner round 10b): hosted INSIDE the content

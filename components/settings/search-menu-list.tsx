@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { fuzzyScore } from "@/src/core";
 
 /** The model picker's search, arrow-walk, row styling and scrolling machine.
@@ -9,7 +9,7 @@ import { fuzzyScore } from "@/src/core";
 export function SearchMenuList<T>({
 	items, itemKey, searchTerms, compare, prioritize, isSelected, onPick, renderItem,
 	searchTestid, listTestid, optionTestid, placeholder, ariaLabel, loading, empty, emptyAction,
-	disabled = false,
+	disabled = false, group,
 }: {
 	items: readonly T[] | undefined;
 	itemKey: (item: T) => string;
@@ -33,7 +33,10 @@ export function SearchMenuList<T>({
 	 *  caller can return focus to search without a native Tab traversal. */
 	emptyAction?: (buttonRef: RefObject<HTMLButtonElement | null>, focusSearch: () => void) => ReactNode;
 	disabled?: boolean;
+	/** A scope change restarts keyboard navigation without losing the query. */
+	group?: string;
 }) {
+	const listId = useId();
 	const [query, setQuery] = useState("");
 	const [menuIdx, setMenuIdx] = useState<number | null>(null);
 	const searchRef = useRef<HTMLInputElement>(null);
@@ -42,6 +45,10 @@ export function SearchMenuList<T>({
 	const focusSearch = () => searchRef.current?.focus();
 
 	useEffect(() => { searchRef.current?.focus(); }, []);
+	useEffect(() => {
+		setMenuIdx(null);
+		if (listRef.current) listRef.current.scrollTop = 0;
+	}, [group, query]);
 	useEffect(() => {
 		if (menuIdx === null) return;
 		listRef.current?.querySelector(`[data-idx="${menuIdx}"]`)?.scrollIntoView({ block: "nearest" });
@@ -63,11 +70,26 @@ export function SearchMenuList<T>({
 			type="text"
 			ref={searchRef}
 			data-testid={searchTestid}
-			aria-label={ariaLabel}
+			role="combobox"
+			aria-label={ariaLabel ?? placeholder}
+			aria-expanded="true"
+			aria-controls={listId}
+			aria-autocomplete="list"
+			aria-activedescendant={menuIdx !== null && results[menuIdx] !== undefined ? `${listId}-${menuIdx}` : undefined}
 			value={query}
 			disabled={disabled}
 			onChange={(event) => { setQuery(event.target.value); setMenuIdx(null); }}
 			onKeyDown={(event) => {
+				if (event.nativeEvent.isComposing) return;
+				if (event.key === "PageDown" || event.key === "PageUp") {
+					const list = listRef.current;
+					if (list && list.scrollHeight > list.clientHeight) {
+						event.preventDefault();
+						event.stopPropagation();
+						list.scrollTop += list.clientHeight * (event.key === "PageDown" ? .85 : -.85);
+					}
+					return;
+				}
 				if (event.key === "ArrowDown" || event.key === "ArrowUp") {
 					event.preventDefault();
 					event.stopPropagation();
@@ -92,12 +114,17 @@ export function SearchMenuList<T>({
 			placeholder={placeholder}
 			className="lh-input mb-1.5 w-full rounded-lg border bg-background px-2 py-1.5 text-foreground outline-none focus:ring-1 focus:ring-ring"
 		/>
-		{!items && loading && <div className="px-2 py-3 text-center text-muted-foreground">{loading}</div>}
-		{items && results.length === 0 && <div className="px-2 py-3 text-center text-muted-foreground">{empty}{!disabled && emptyAction?.(emptyActionRef, focusSearch)}</div>}
-		<ul ref={listRef} data-testid={listTestid} className="flex max-h-72 flex-col overflow-y-auto px-1">
-			{results.map((item, i) => <li key={itemKey(item)}>
+		{!items && loading && <div role="status" className="px-2 py-3 text-center text-muted-foreground">{loading}</div>}
+		{items && results.length === 0 && <div className="px-2 py-3 text-center text-muted-foreground"><span aria-live="polite">{empty}</span>{!disabled && emptyAction?.(emptyActionRef, focusSearch)}</div>}
+		<ul id={listId} role="listbox" aria-label={ariaLabel ?? placeholder} ref={listRef} data-testid={listTestid} className="flex max-h-72 flex-col overflow-y-auto px-1">
+			{results.map((item, i) => <li role="presentation" key={itemKey(item)}>
 				<button
 					type="button"
+					id={`${listId}-${i}`}
+					role="option"
+					aria-selected={isSelected(item)}
+					tabIndex={-1}
+					data-highlighted={i === menuIdx || undefined}
 					data-testid={optionTestid(item)}
 					data-idx={i}
 					disabled={disabled}

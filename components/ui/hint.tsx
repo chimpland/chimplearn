@@ -21,6 +21,8 @@ import { bindingForAction, formatBinding, type KeyAction } from "@/src/core"
  */
 
 interface HintProps {
+	/** Suppress the hint while retaining the focused trigger. */
+	hidden?: boolean
 	label: string
 	/** Registry action whose LIVE binding is shown (override-aware). */
 	action?: KeyAction
@@ -43,12 +45,12 @@ export function hintText(label: string, action?: KeyAction, binding?: string): s
 	return live ? `${label} (${live})` : label
 }
 
-export function Hint({ label, action, binding, side = "top", children }: HintProps) {
+export function Hint({ label, action, binding, side = "top", children, hidden }: HintProps) {
 	return (
 		<TooltipProvider>
 			<Tooltip>
 				<TooltipTrigger asChild>{children}</TooltipTrigger>
-				<TooltipContent side={side}>{hintText(label, action, binding)}</TooltipContent>
+				{!hidden && <TooltipContent side={side}>{hintText(label, action, binding)}</TooltipContent>}
 			</Tooltip>
 		</TooltipProvider>
 	)

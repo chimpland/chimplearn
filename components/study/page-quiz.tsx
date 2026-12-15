@@ -46,6 +46,10 @@ export function PageQuiz({round, command, leave}:{round:Round; command:StudyComm
 		else if (/^(?:again|try again|missed it|next card)$/.test(words)) mark(false);
 	},[command]);
 	useLayoutEffect(()=>{
+		// A reveal or self-rating replaces its button. Keep keyboard focus
+		// with the current card unless the learner is using another control.
+		if (document.activeElement === document.body)
+			panel.current?.querySelector<HTMLButtonElement>(".study-primary")?.focus({preventScroll:true});
 		panel.current?.scrollIntoView?.({block:"start"});
 		if (revealed) panel.current?.querySelector(".study-row")?.scrollIntoView?.({block:"nearest"});
 	},[attempt,revealed]);

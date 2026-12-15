@@ -111,3 +111,211 @@ html:is([data-lh-theme="chimpland"], [data-lh-theme="chimpland-paper"]) {
 [data-missed-check] > div > span:first-child {
 	display: block; font: 600 .82rem/1.45 var(--font-ui); color: var(--lh-accent); margin-bottom: .22rem;
 }
+
+/* One index, in the margin or in the title bar. Keep the whole title bar
+   draggable except for its native controls. */
+[data-session-surface] header:has(.cl-reading-tools) {
+	container: lesson-bar / inline-size;
+	gap: clamp(.35rem, 1vw, .8rem);
+}
+/* Leave room for the problem on a short screen with enlarged type.
+   The header still contains the full-size text, controls and native gutter. */
+@media (max-height: 480px) {
+	[data-session-surface] header:has(.cl-reading-tools) { max-height: 72px; }
+}
+.cl-reading-tools, .cl-sections, .cl-reading-tools button { display: flex; align-items: center; }
+.cl-reading-tools { gap: .3rem; flex: none; }
+.cl-section-slot:empty { display: none; }
+.cl-reading-tools button, .cl-sections {
+	gap: .36rem; width: auto; height: 2rem; padding: 0 .63rem;
+	font: 500 .8rem/1.3 var(--font-ui); color: var(--muted-foreground); border-radius: .52rem;
+}
+.cl-sections { position: relative; }
+.cl-sections select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.cl-sections:is(:hover,:focus-within) { color: var(--foreground); background: var(--accent); }
+.cl-sections:focus-within { outline: 2px solid var(--lh-accent); outline-offset: -2px; }
+@container lesson-bar (max-width: 42rem) {
+	.cl-reading-tools :is(.cl-sections, button) > span { display: none; }
+	.cl-reading-tools :is(.cl-sections, button) { padding-inline: .4rem; }
+}
+@container lesson-bar (max-width: 29rem) {
+	[data-testid="phase-chip"][aria-hidden=true] { display: none; }
+	.cl-sections svg:last-of-type { display: none; }
+	[data-top-bar-flow] {
+		display: flex; align-items: center; gap: .38rem; height: 100%; flex: 1 1 0; min-width: 0;
+		overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin;
+	}
+	[data-top-bar-flow][data-top-bar-overflow] { -webkit-app-region: no-drag; }
+	[data-top-bar-flow] [data-plugin-chrome-title] { min-width: min(6rem, 34cqi); }
+}
+.cl-lesson-sketch { display: none; }
+.cl-side-label { display: none; }
+html:is([data-lh-theme="chimpland"],[data-lh-theme="chimpland-paper"]) {
+	[data-session-surface] header:has(.cl-reading-tools) {
+		background: var(--cl-inset);
+		border-bottom-color: var(--cl-edge);
+	}
+	.cl-reading-tools .lesson-reading-switch[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--cl-edge); }
+	.lesson-outline {
+		top: 1.25rem; padding: 0 .35rem .3rem; scrollbar-gutter: stable;
+	}
+	.cl-lesson-sketch {
+		display: block; max-width: 12.5rem; margin: 0 auto .22rem; aspect-ratio: 720/214;
+		position: relative; pointer-events: none;
+	}
+	.cl-lesson-sketch .waving-chimp { position: absolute; inset: auto auto 1% 34%; width: 34%; height: auto; }
+	.cl-lesson-sketch .waving-chimp * { animation: none; }
+	.lesson-outline h2 { margin: .4rem 0 .55rem .18rem; }
+	.lesson-outline button {
+		min-height: 2.48rem; gap: .7rem; padding: .62rem .5rem .62rem .3rem;
+		border: 0; border-top: 1px solid var(--cl-edge); border-radius: 0;
+		font: 400 .83rem/1.46 var(--font-ui);
+	}
+	.lesson-outline button > :first-child {
+		width: 1.5rem; padding-block: .3rem; text-align: center; line-height: 1.25;
+	}
+	.lesson-outline button[aria-current] { color: var(--foreground); background: none; box-shadow: none; }
+	.lesson-outline button[aria-current] > :first-child {
+		background: var(--lh-accent); color: var(--background); padding-bottom: .63rem; margin-block: -.25rem -.42rem;
+		clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%);
+	}
+	.lesson-outline button:hover { background: var(--cl-tint); }
+	[data-session-surface] .lh-source-passage > .lh-prose {
+		overflow-wrap: anywhere;
+		& > :where(h1,h2,h3) { text-wrap: pretty; }
+		& > h1 { font-size: clamp(1.6em, 3.8vw, 2.3em); letter-spacing: -.036em; }
+		& > h2 { font-size: 1.57em; }
+		& > h2::before {
+			content: ""; display: inline-block; width: .72em; height: .23em;
+			border-top: .105em solid var(--lh-accent); border-radius: 50%; margin-right: .32em;
+			transform: translateY(-.13em) rotate(-6deg);
+		}
+		& [data-testid="md-callout"] {
+			padding: .84em 1.15em; line-height: 1.6;
+			border: none; border-inline-start: 3px solid var(--lh-accent); border-radius: .12rem .65rem .65rem .12rem;
+			background: linear-gradient(95deg, var(--cl-tint), var(--cl-inset));
+		}
+		& [data-testid="md-math"]:has(.katex-display) {
+			padding: .38em .65em; background-color: var(--cl-inset);
+			border-block: 1px solid var(--cl-edge); border-radius: 0;
+		}
+		& [data-streamdown="table"] th { background-color: var(--cl-tint); }
+	}
+	[data-testid="side-conversation-button"] {
+		width: auto; height: auto; min-height: 2rem; padding: .35rem .62rem; gap: .45rem;
+		color: var(--muted-foreground); font: 400 .8rem/1.4 var(--font-ui); border-radius: .55rem;
+	}
+	[data-testid="side-conversation-button"] .cl-side-label { display: inline; white-space: normal; text-align: start; }
+	[data-testid="side-conversation-button"]:is(:hover, :focus-visible, [data-has-history="true"]) {
+		background: var(--cl-tint); color: var(--lh-accent);
+	}
+}
+
+/* Keep the focus ring inside a clipped expression or table. */
+[data-session-surface] :is(.katex-display,.katex,.lh-nobreak,.voice-equation,[data-testid="md-table"] > .overflow-x-auto):focus-visible {
+	outline: 2px solid var(--lh-accent); outline-offset: -2px; border-radius: .25rem;
+}
+[data-session-surface] :is(.katex-display,.lh-nobreak,.voice-equation,[data-testid="md-table"] > .overflow-x-auto) {
+	overscroll-behavior-inline: contain; scrollbar-width: thin;
+	scrollbar-color: color-mix(in srgb, var(--lh-accent) 60%, transparent) transparent;
+}
+
+/* Review the original choice, notes and explanation in reading order.
+   A recorded confidence always carries a label and never a slider thumb. */
+.cl-confidence-record {
+	display: flex; align-items: center; gap: .75rem; flex-wrap: wrap;
+	color: var(--muted-foreground); font: 500 .79rem/1.4 var(--font-ui);
+}
+.cl-confidence-record [data-testid="answered-confidence"] { min-width: min(100%, 7rem); }
+[data-answer-record] { flex-wrap: wrap; overflow-wrap: anywhere; }
+[data-answer-row], [data-answer-statement] { overflow-wrap: anywhere; min-width: 0; }
+[data-testid="answered-card"] :is(button, a):focus-visible,
+[data-session-surface] :is(.cl-reading-tools button, [data-testid="side-conversation-button"], [data-testid="side-thread"] :is(button, a)):focus-visible {
+	outline: 2px solid var(--lh-accent); outline-offset: 1px;
+}
+[data-testid="side-thread"] { container: side-question / inline-size; }
+[data-side-scroll] { overscroll-behavior: contain; scrollbar-width: thin; }
+[data-side-scroll] :is([data-testid="side-learner-message"], [data-testid="side-helper-message"], [data-testid="side-streaming-answer"]) {
+	min-width: 0; overflow-wrap: anywhere;
+}
+[data-side-writer] { flex: none; min-height: 0; max-height: 60%; overflow-y: auto; scrollbar-width: thin; }
+[data-side-writer] [data-testid="side-thread-input"] { max-height: 7rem; overflow-y: auto; }
+@container side-question (max-width: 19rem) {
+	[data-testid="side-learner-message"] { max-width: 90%; }
+	[data-side-writer] [data-testid="side-thread-input"] { padding-inline: .5rem; }
+	[data-testid="side-composer-surface"]:has([data-testid="side-dictation-toggle"]) textarea { padding-right: 2.5rem; }
+	[data-testid="side-thread-header"] { gap: .28rem; }
+}
+html:is([data-lh-theme="chimpland"],[data-lh-theme="chimpland-paper"]) {
+	[data-testid="answered-card"] {
+		padding: clamp(.8rem, 1.5vw, 1.35rem); border: 1px solid var(--border); background: var(--card);
+		border-radius: .32rem .94rem .94rem .32rem; box-shadow: inset 3px 0 var(--cl-edge);
+	}
+	[data-answer-record] {
+		margin-bottom: .75rem; gap: .5rem; font: 550 .82rem/1.4 var(--font-ui);
+		letter-spacing: 0; text-transform: none; color: var(--lh-accent);
+	}
+	[data-answer-record] [data-slot="status-badge"] {
+		letter-spacing: 0; margin-left: auto; text-transform: capitalize;
+		font-size: .78rem; border-radius: .4rem; padding: .16rem .52rem;
+	}
+	[data-answer-statement] { font-weight: 450; }
+	[data-answer-row] { padding: .46rem .64rem; gap: .68rem; border-radius: .52rem; }
+	[data-answer-row]:not([data-chosen]):not(:has([data-mark])) {
+		background: var(--cl-inset); border-color: transparent;
+	}
+	[data-answer-row] [data-option-letter] { width: 1.4rem; font-variant-numeric: tabular-nums; }
+	[data-answer-row] > [aria-hidden] { flex-basis: .875rem; align-self: flex-start; margin-top: .3rem; }
+	[data-answer-row] [data-mark="check"] { color: var(--lh-success); }
+	[data-answer-row] [data-answered-option-label] { flex: 1; }
+	[data-answer-row]:has([data-mark="check"]) [data-answered-option-label] { color: var(--foreground); }
+	[data-answer-row] .lh-prose { line-height: 1.5; }
+	[data-testid="your-thinking"], [data-testid="reading-thinking-block"] {
+		margin-block: 1rem .6rem; border-color: var(--border); border-left-width: 2px;
+		padding: .04rem .7rem; overflow-wrap: anywhere;
+	}
+	:is([data-testid="your-thinking"], [data-testid="reading-thinking-block"]) > button {
+		min-height: 1.85rem; font: 500 .81rem/1.35 var(--font-ui);
+		text-transform: none; letter-spacing: .01em;
+	}
+	:is([data-testid="your-thinking"], [data-testid="reading-thinking-block"]) .lh-prose {
+		margin-top: .16rem; color: var(--foreground); font-style: normal; line-height: 1.6;
+	}
+	[data-testid="tucked-explanation"] > button {
+		font: 500 .81rem/1.4 var(--font-ui); color: var(--lh-accent); padding-block: .47rem; cursor: pointer;
+	}
+	[data-testid="tucked-explanation"] > button:hover { text-decoration: underline; text-underline-offset: .2rem; }
+	[data-testid="tucked-explanation"] > div {
+		background: var(--cl-tint); color: var(--foreground); border-inline-start: 3px solid var(--lh-accent);
+		padding: .8rem 1rem; border-radius: 0 .65rem .65rem 0; line-height: 1.6;
+		font: 400 var(--lh-prose-size)/1.62 var(--font-prose); overflow-wrap: anywhere;
+	}
+	[data-testid="tucked-explanation"] > div > span:first-child {
+		color: var(--lh-accent); font: 550 .83rem/1.5 var(--font-ui);
+	}
+	[data-testid="side-thread-popover"] {
+		background: var(--card); backdrop-filter: none; border-color: var(--border);
+		box-shadow: 0 .65rem 2.4rem light-dark(#39251524, #000b);
+		padding: .78rem .88rem .88rem; border-radius: .78rem;
+	}
+	[data-testid="side-thread-header"] {
+		padding-bottom: .5rem; border-bottom: 1px solid var(--cl-edge); color: var(--lh-accent);
+	}
+	[data-testid="side-thread-header"] > span { font: 500 1.15rem/1.25 var(--font-title); color: var(--foreground); }
+	[data-testid="side-thread-header"] > svg { color: inherit; }
+	[data-testid="side-learner-message"] {
+		background: var(--cl-tint); padding: .6rem .82rem; border-radius: .76rem .22rem .76rem .76rem;
+		font-size: max(.94rem, var(--lh-prose-size)); line-height: 1.5;
+	}
+	[data-side-scroll] .lh-prose { line-height: 1.58; }
+	[data-testid="side-thread"] blockquote {
+		font: 400 .85rem/1.48 var(--font-prose); border-color: var(--lh-accent);
+	}
+	[data-side-writer] { padding: .5rem .17rem .15rem; border-top: 1px solid var(--cl-edge); }
+	[data-testid="side-composer-surface"] {
+		background: var(--cl-inset); border-radius: .6rem;
+	}
+	[data-testid="side-composer-surface"]:focus-within { border-color: var(--lh-accent); }
+	[data-testid="side-thread-input"] { font-size: max(.94rem,var(--lh-prose-size)); line-height: 1.5; }
+	[data-side-writer] button[aria-label="Send side question"] { color: var(--background); background: var(--cl-cta); border-radius: 50%; }
+}

@@ -103,7 +103,11 @@ export function NotesImportControl({ importing, onImportFiles }: { importing: bo
 	const panelRef = useRef<HTMLDivElement>(null);
 	const interactions = useInteractionLayers();
 	const popupLayer = useInteractionLayer({ kind: "popup", enabled: open, rootRef: panelRef, anchorRef: rootRef,
-		onClose: () => { setOpen(false); return "closed"; } });
+		onClose: reason => {
+			setOpen(false);
+			if (reason === "escape") rootRef.current?.querySelector("button")?.focus();
+			return "closed";
+		} });
 	const choices = [["Files", filesRef], ["Folder", folderRef]] as const;
 	return (
 		<div ref={rootRef} className="relative shrink-0 rounded-xl border bg-card/85 px-1 py-[3px] shadow-lg backdrop-blur"

@@ -71,7 +71,9 @@ import { NotesImportControl, NotesImportErrors, NotesImportNotices, useNotesImpo
 import { PluginGraphActions } from "@/components/plugin-chrome";
 import { SettingsSlider as SettingSlider, ThinSelect } from "@/components/settings/controls";
 import Link from "next/link";
-import { FileTextIcon, ListTreeIcon, Loader2Icon, SearchIcon, SettingsIcon, WaypointsIcon } from "lucide-react";
+import { FileTextIcon, ListTreeIcon, Loader2Icon, SearchIcon, SettingsIcon, XIcon } from "lucide-react";
+import { KnowledgeIndex, Connections, walkGraphMenu } from "./study/knowledge-index";
+import { Illustration } from "./study/study-art";
 import { graphFolderIds, graphFolderVisibleIds, incrementalLayout, propositionSessionHref, type GraphCostSummary, type GraphNode, type GraphSnapshot } from "@/src/core";
 import { planCostLabel } from "@/components/usage-format";
 import { CLUSTER_LIGHTNESS, GraphCanvasRenderer, type GraphRenderSettings } from "./graph-canvas.ts";
@@ -444,7 +446,10 @@ function GraphSettingsControl({
 	// the root wraps button + panel, so the toggle itself keeps working.
 	const rootRef = useRef<HTMLDivElement>(null);
 	const panelRef = useRef<HTMLDivElement>(null);
-	const popupLayer = usePopoverDismiss(rootRef, open, () => setOpen(false), { layerRootRef: panelRef });
+	const popupLayer = usePopoverDismiss(rootRef, open, reason => {
+		setOpen(false);
+		if (reason === "escape") rootRef.current?.querySelector("button")?.focus();
+	}, { layerRootRef: panelRef });
 	const regionTuning = settings.regions;
 	const physicsTuning = settings.physics;
 	return (
@@ -456,6 +461,7 @@ function GraphSettingsControl({
 			>
 				<button
 				type="button"
+				aria-label="Graph display settings"
 				aria-expanded={open}
 				onClick={() => setOpen((o) => !o)}
 				className={`flex size-9 items-center justify-center rounded-xl border bg-card/85 shadow-lg backdrop-blur transition-colors hover:bg-accent ${
@@ -477,7 +483,7 @@ function GraphSettingsControl({
 				// (pr-2.5) -> scrollbar -> 10px (p-2.5) -> panel edge. The
 				// scrollbar itself does NOT move: it stays pinned at the same
 				// distance from the panel's right border.
-				<div ref={panelRef} style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }} className="absolute right-0 top-full mt-2 flex max-h-[60vh] w-72 flex-col rounded-xl border bg-card/85 p-2.5 shadow-lg backdrop-blur">
+				<div ref={panelRef} data-graph-settings="" style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }} className="absolute right-0 top-full mt-2 flex max-h-[60vh] w-72 flex-col rounded-xl border bg-card/85 p-2.5 shadow-lg backdrop-blur">
 					<div className="flex flex-col gap-2 overflow-y-auto pr-2.5">
 							{/* Size/zoom/region sliders: LADDER-mapped 0-100, step 10 (11
 							    stops, every DEFAULT dead-center at 50, every value a nice
@@ -800,6 +806,7 @@ export function GraphChromeRow({
 	isEmpty,
 	query,
 	onQuery,
+	onSearchEnter,
 	noMatch,
 	importing,
 	searchInputRef,
@@ -811,6 +818,7 @@ export function GraphChromeRow({
 	isEmpty: boolean;
 	query: string;
 	onQuery: (v: string) => void;
+	onSearchEnter?: () => void;
 	/** The search panel's "No matching nodes." note (computed by the
 	 *  wrapper — it owns visibleIds + the snapshot). */
 	noMatch: boolean;
@@ -839,15 +847,24 @@ export function GraphChromeRow({
 							ref={searchInputRef}
 							value={query}
 							onChange={(e) => onQuery(e.target.value)}
+							onKeyDown={e=>{
+								if (e.nativeEvent.isComposing) return;
+								if (e.key==="Enter" && onSearchEnter) {
+									e.preventDefault(); e.stopPropagation(); onSearchEnter();
+								} else if (e.key==="Escape" && query) {
+									e.preventDefault(); e.stopPropagation(); onQuery("");
+								}
+							}}
 							placeholder="Search nodes…"
 							aria-label="Search nodes"
+							title="Search names and statements. Enter opens the first result."
 							spellCheck={false}
 							className="h-7 w-full rounded-lg border bg-background pl-8 text-xs outline-none placeholder:text-muted-foreground focus:border-ring"
 						/>
 					</div>
 					</Hint>
 					{noMatch && (
-						<div className="px-1.5 pt-1 text-[11px] text-muted-foreground">No matching nodes.</div>
+						<div className="knowledge-no-match px-1.5 pt-1 text-[11px] text-muted-foreground">No matching nodes.</div>
 					)}
 				</div>
 			)}
@@ -892,16 +909,17 @@ export function GraphChromeRow({
 const NODE_CARD_TYPE = "[--font-prose:var(--font-ui)] " +
 	"[&_[data-streamdown=inline-code]]:[font-size:inherit] [&_[data-streamdown=inline-code]]:[color:inherit]";
 /** The empty graph keeps the first action clear without zero-valued statistics. */
-export function GraphEmptyState() {
+export function GraphEmptyState({ onReturn }: { onReturn?: () => void } = {}) {
 	return (
-		<div className="flex h-full w-full items-center justify-center px-4">
-			<div className="flex flex-col items-center gap-3 text-center text-muted-foreground">
-				<WaypointsIcon className="size-10 opacity-40" strokeWidth={1.25} />
+		<div className="knowledge-blank">
+			<div>
+				<Illustration kind="map"/>
 				<div className="text-lg font-medium text-foreground">Knowledge graph</div>
 				<div className="max-w-sm text-sm">
 					<p>Start a session to begin learning.</p>
 					<p className="mt-1 text-xs">Attach your material with the paperclip or drag and drop.</p>
 				</div>
+				{onReturn && <button type="button" onClick={onReturn}>Back to workspace</button>}
 			</div>
 		</div>
 	);
@@ -959,7 +977,9 @@ export function GraphView({
 	onPracticeSelectionChange,
 	onChainSelectClose,
 	folderFilterSlot,
+	onReturn,
 }: {
+	onReturn?: () => void;
 	/** Where the folder filter control portals: the home header's top-left
 	 *  chrome, after the sidebar toggle. Absent → no folder filter control. */
 	folderFilterSlot?: HTMLElement | null;
@@ -989,6 +1009,8 @@ export function GraphView({
 
 	// Search panel state: the query text + the settings section toggle.
 	const [query, setQuery] = useState("");
+	const [browse, setBrowse] = useState(false);
+	const lastPick = useRef<HTMLElement | null>(null);
 	// Surface-scoped Find: the chains overlay owns it while open.
 	const searchInputRef = useRef<HTMLInputElement>(null);
 	// Render settings: SERVER-persisted (data/render-settings.json via
@@ -1156,8 +1178,10 @@ export function GraphView({
 	const rowIdsRef = useRef<Set<string>>(new Set());
 	const readPipelineStatus = useCallback(() => {
 		fetch("/api/graph/status")
-			.then((res) => res.json() as Promise<{ runs: typeof pipelineRuns }>)
-			.then(({ runs }) => {
+			.then((res) => res.ok ? res.json() as Promise<{ runs: typeof pipelineRuns }> : null)
+			.then((data) => {
+				if (!Array.isArray(data?.runs)) return;
+				const { runs } = data;
 				setPipelineRuns(runs);
 				const ids = new Set(runs.map((r) => r.id));
 				if ([...rowIdsRef.current].some((id) => !ids.has(id))) setRefreshTick((t) => t + 1);
@@ -1198,8 +1222,8 @@ export function GraphView({
 	const [costs, setCosts] = useState<GraphCostSummary | null>(null);
 	const refreshCosts = useCallback(() => {
 		fetch("/api/graph/costs")
-			.then((res) => res.json() as Promise<GraphCostSummary>)
-			.then(setCosts)
+			.then((res) => res.ok ? res.json() as Promise<GraphCostSummary> : null)
+			.then((data) => { if (data && Array.isArray(data.runs)) setCosts(data); })
 			.catch(() => {});
 	}, []);
 	useEffect(() => {
@@ -1341,7 +1365,7 @@ export function GraphView({
 			if (stored) {
 				const parsed = JSON.parse(stored) as { k?: unknown; x?: unknown; y?: unknown };
 				if (
-					typeof parsed.k === "number" && Number.isFinite(parsed.k) && parsed.k > 0 &&
+					typeof parsed.k === "number" && Number.isFinite(parsed.k) && parsed.k >= .02 && parsed.k <= 40 &&
 					typeof parsed.x === "number" && Number.isFinite(parsed.x) &&
 					typeof parsed.y === "number" && Number.isFinite(parsed.y)
 				)
@@ -1458,6 +1482,7 @@ export function GraphView({
 			clusters: snapshot.clusters.map((c) => ({ id: c.id, label: c.label, members: c.members })),
 			colors: {
 				node: tokenHex(NODE_COLOR_TOKEN),
+				paper: tokenHex("--background"),
 				edge: tokenHex("--muted-foreground"),
 				label: tokenHex("--muted-foreground"),
 				hoverText: tokenHex("--foreground"),
@@ -1512,9 +1537,24 @@ export function GraphView({
 		const card = cardRef.current;
 		const container = containerRef.current;
 		if (!selected || !card || !container) return;
-		return observeNodeCardPosition(card, container, selected.anchor);
+		const stop = observeNodeCardPosition(card, container, selected.anchor);
+		card.scrollTop = 0;
+		card.focus({preventScroll:true});
+		return stop;
 	}, [selected, isEmpty]);
 
+	function pickNode(id: string) {
+		if (document.activeElement instanceof HTMLElement && !cardRef.current?.contains(document.activeElement))
+			lastPick.current = document.activeElement;
+		setBrowse(false);
+		rendererRef.current?.locate(id);
+	}
+	function dismissNode() {
+		setSelected(null);
+		const origin = lastPick.current;
+		(origin?.isConnected && origin.offsetWidth ? origin : searchInputRef.current)?.focus();
+		lastPick.current = null;
+	}
 	const folderFilter = folderFilterSlot && !isEmpty && organization ? createPortal(
 		<GraphFolderFilterControl organization={organization} listed={listedFolders}
 			selected={folderSelection} onChange={setFolderSelection} />,
@@ -1522,31 +1562,92 @@ export function GraphView({
 	) : null;
 
 	return (
-		<div className="relative h-full w-full">
+		<div className="knowledge-page relative h-full w-full">
 			{loading ? (
 				// Not loaded yet: the empty-graph prompt would flash over a graph that has nodes.
 				<div className="h-full w-full" aria-busy="true" />
 			) : snapshot === null ? (
-				<div className="flex h-full w-full items-center justify-center px-4 text-center text-sm text-muted-foreground" role="status">
-					Unable to load knowledge graph.
-				</div>
+				<div className="knowledge-blank" role="status"><div>
+					<Illustration kind="map"/>
+					<p>Unable to load knowledge graph.</p>
+					<button type="button" onClick={()=>{setLoadFailed(false);setRefreshTick(n=>n+1);}}>Retry graph</button>
+				</div></div>
 			) : isEmpty ? (
-				<GraphEmptyState />
+				<GraphEmptyState onReturn={onReturn} />
 			) : (
-				<div ref={containerRef} className="relative h-full w-full">
-					{/* THE single canvas: every layer (hulls, edges, nodes, both
-					    label systems, hover) draws into it, once per frame. */}
-					<canvas ref={canvasRef} className="block h-full w-full touch-none" />
-					{/* The context menu's anchor: a zero-size point at the
-					    right-click position (canvas-relative == container-relative,
-					    the canvas fills this div). */}
-					{ctxNode !== null && (
-						<div
-							ref={ctxAnchorRef}
-							style={{ position: "absolute", left: ctxNode.x, top: ctxNode.y, width: 0, height: 0 }}
-						/>
-					)}
-				</div>
+				<KnowledgeIndex nodes={snapshot.nodes} visible={visibleIds} selected={selected?.node.id}
+					pick={pickNode} browse={browse} toggle={setBrowse} query={query}
+					clear={()=>{setQuery(""); searchInputRef.current?.focus();}}
+					zoom={factor=>rendererRef.current?.zoomBy(factor)} fit={()=>rendererRef.current?.fit()}>
+					<div ref={containerRef} className="relative h-full w-full">
+						{/* THE single canvas: every layer (hulls, edges, nodes, both
+						    label systems, hover) draws into it, once per frame. */}
+						<canvas ref={canvasRef} role="img" aria-label="Knowledge graph. Use the topic index to explore connections." className="block h-full w-full touch-none" />
+						{/* The context menu's anchor: a zero-size point at the
+						    right-click position (canvas-relative == container-relative,
+						    the canvas fills this div). */}
+						{ctxNode !== null && (
+							<div
+								ref={ctxAnchorRef}
+								style={{ position: "absolute", left: ctxNode.x, top: ctxNode.y, width: 0, height: 0 }}
+							/>
+						)}
+						{selected && (
+							<div
+								ref={cardRef} role="region" aria-label={selected.node.name} tabIndex={-1}
+								onKeyDown={e=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();dismissNode();}}}
+								// Positioned imperatively in the layout effect above; hidden
+								// until placed so the flip never flashes in the wrong spot.
+								style={{ visibility: "hidden", left: 0, top: 0 }}
+								// lh-no-drag: the card is placed anywhere on the canvas —
+								// when it lands in the top strip it must stay interactive
+								// over home.tsx's drag surface (2026-09-17).
+								className="knowledge-card lh-no-drag absolute z-10 w-80 max-w-[calc(100%-1rem)] rounded-xl border bg-card p-4 text-left shadow-lg"
+							>
+								<button type="button" className="knowledge-close" onClick={dismissNode} aria-label="Close topic"><XIcon size={16}/></button>
+								<NodeCardText name={selected.node.name} statement={selected.node.statement} />
+								{query.trim() && <button type="button" className="knowledge-clear" onClick={()=>{
+									setQuery("");
+									cardRef.current?.focus({preventScroll:true});
+								}}>Clear search filter</button>}
+								<Connections snapshot={snapshot} visible={visibleIds} id={selected.node.id} pick={pickNode}/>
+								{selected.sourceIds.length > 0 ? (
+									<div className="mt-3 flex flex-col gap-1">
+										<div className="text-xs text-muted-foreground">Sessions</div>
+										{selected.sourceIds.map((sourceId) => {
+											// An imported-notes file: a STATIC entry — the path,
+											// plain text, never a link (no session to open).
+											if (snapshot?.fileSources?.[sourceId] !== undefined) {
+												return (
+													<div key={sourceId} className="flex items-center gap-1.5">
+														<FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />
+														<span className="min-w-0 flex-1 truncate px-2 py-1.5 text-sm text-muted-foreground">
+															{snapshot.fileSources[sourceId]}
+														</span>
+													</div>
+												);
+											}
+											// A real session: deep-linkable provenance.
+											return (
+												<div key={sourceId} className="flex items-center gap-1.5">
+													<Link
+														href={propositionSessionHref(selected.node, sourceId)}
+														scroll={false}
+														className="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-sm text-foreground transition-colors hover:bg-accent"
+													>
+														{snapshot?.sessions[sourceId] ?? sourceId}
+													</Link>
+												</div>
+											);
+										})}
+									</div>
+								) : (
+									<div className="mt-3 text-xs text-muted-foreground">No sessions recorded.</div>
+								)}
+							</div>
+						)}
+					</div>
+				</KnowledgeIndex>
 			)}
 
 			{/* The node context menu (node interlude): Delete is its one action
@@ -1622,7 +1723,7 @@ export function GraphView({
 			    against the full-bleed parent) — the row NEVER wraps (owner
 			    rejected the two-row fold); in narrow windows the search is
 			    the flexible element and shrinks instead. */}
-			<div data-graph-right-chrome="" className="lh-no-drag lh-wco-floating absolute top-2 z-10 flex flex-col items-end gap-2">
+			<div data-graph-right-chrome="" onKeyDown={walkGraphMenu} className="lh-no-drag lh-wco-floating absolute top-2 z-10 flex flex-col items-end gap-2">
 			{/* z-20 (2026-09-20): the row paints above the cost number below
 			    it — without this, the later-in-DOM cost control layered over
 			    the settings/coverage dropdowns (owner report), still hoverable
@@ -1636,7 +1737,11 @@ export function GraphView({
 				<GraphChromeRow
 					isEmpty={isEmpty}
 					query={query}
-					onQuery={setQuery}
+					onQuery={value=>{setQuery(value); setBrowse(!!value.trim()); setSelected(null);}}
+					onSearchEnter={()=>{
+						const first = snapshot?.nodes.find(node=>visibleIds.has(node.id));
+						if (first) pickNode(first.id);
+					}}
 					noMatch={snapshot !== null && visibleIds.size === 0 && query.trim() !== ""}
 					importing={importing}
 					searchInputRef={searchInputRef}
@@ -1669,53 +1774,6 @@ export function GraphView({
 			))}
 			</div>
 
-			{selected && !isEmpty && (
-				<div
-					ref={cardRef}
-					// Positioned imperatively in the layout effect above; hidden
-					// until placed so the flip never flashes in the wrong spot.
-					style={{ visibility: "hidden", left: 0, top: 0 }}
-					// lh-no-drag: the card is placed anywhere on the canvas —
-					// when it lands in the top strip it must stay interactive
-					// over home.tsx's drag surface (2026-09-17).
-					className="lh-no-drag absolute z-10 w-80 max-w-[calc(100%-1rem)] rounded-xl border bg-card p-4 text-left shadow-lg"
-				>
-					<NodeCardText name={selected.node.name} statement={selected.node.statement} />
-					{selected.sourceIds.length > 0 ? (
-						<div className="mt-3 flex flex-col gap-1">
-							<div className="text-xs text-muted-foreground">Sessions</div>
-							{selected.sourceIds.map((sourceId) => {
-								// An imported-notes file: a STATIC entry — the path,
-								// plain text, never a link (no session to open).
-								if (snapshot?.fileSources?.[sourceId] !== undefined) {
-									return (
-										<div key={sourceId} className="flex items-center gap-1.5">
-											<FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />
-											<span className="min-w-0 flex-1 truncate px-2 py-1.5 text-sm text-muted-foreground">
-												{snapshot.fileSources[sourceId]}
-											</span>
-										</div>
-									);
-								}
-								// A real session: deep-linkable provenance.
-								return (
-									<div key={sourceId} className="flex items-center gap-1.5">
-										<Link
-											href={propositionSessionHref(selected.node, sourceId)}
-											scroll={false}
-											className="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-sm text-foreground transition-colors hover:bg-accent"
-										>
-											{snapshot?.sessions[sourceId] ?? sourceId}
-										</Link>
-									</div>
-								);
-							})}
-						</div>
-					) : (
-						<div className="mt-3 text-xs text-muted-foreground">No sessions recorded.</div>
-					)}
-				</div>
-			)}
 			{/* The chain table overlay (chains-overlay plan, 2026-09-29):
 			    ABSOLUTE INSIDE the graph area (the session-overlay idiom —
 			    never a body portal) so the app chrome stays sharp and

@@ -1,8 +1,24 @@
 # Keyboard shortcuts
 
-**Mod** means ⌘ on macOS and Ctrl on Windows/Linux; the dispatcher accepts
-either modifier on every platform. Press **?** outside a text field for the
-in-app cheat sheet. See [Getting started](getting-started.md) for setup.
+**Mod** means ⌘ on macOS and Ctrl on Windows/Linux. Either works on every
+platform. Press **?** outside a text field to look up your current shortcuts.
+Search by action or combination, such as `model` or `cmd+k`. **Esc** clears
+a search in the field. Press it again to close the reference.
+
+## Settings and model menus
+
+Open Settings with **Mod+,**. Use **Tab** and **Shift+Tab** to move between
+controls. In the section list, **↑** and **↓** move focus and **Enter** opens
+a section. A compact window puts the section picker in the title bar.
+The links under Providers, Agent and Appearance take you straight to a group.
+
+Press **Mod+K** while writing to open the model menu. **New sessions** changes
+the Strong default. **This session** changes only the open session. When
+several providers are available, **Shift+Tab** from search reaches the
+provider filter. **Tab** returns to your query. Use **↑** and **↓** to move
+through results, **Page Up** and **Page Down** to read long entries, and
+**Enter** to choose. **Esc** closes the menu without changing the model.
+You can continue at the same place in your draft.
 
 ## Default key map
 
@@ -29,10 +45,11 @@ such as **?** and **F2** do not fire while typing; modifier shortcuts still do.
 In an active chat, **Mod+Y** also toggles Why from the composer. **Mod+Shift+Z**
 redoes a composer edit. Rebinding Why frees **Mod+Y** for composer redo.
 
-**Settings → Keyboard** displays the registry and offers Rebind, per-action
-Reset, and Reset all controls. Overrides are stored on this device in
-localStorage (`lh:keymap`), not in the learning-data settings file. Contextual
-question keys are shown as **Fixed — part of this screen**, not rebindable.
+In **Settings → Keyboard**, find an action and choose **Rebind**. Press the
+new combination or **Esc** to cancel. **Reset** restores one action. Clear
+the search to see **Reset all to defaults**. Overrides stay on this device
+in localStorage (`lh:keymap`). Contextual question keys marked **Fixed —
+part of this screen** keep their original bindings.
 Tab and Esc also have dedicated handling outside ordinary registry dispatch.
 
 ## Keyboard layouts

@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { build } from "esbuild";
 import puppeteer from "puppeteer-core";
+import { captureStudy } from "./study-layout-capture.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const styles = ["study", "learning-map", "review"].map(name =>
@@ -109,6 +110,7 @@ try {
 				return errors;
 			},dark);
 			assert.deepEqual(issues, [], width+"×"+height+(dark ? " dark" : " light"));
+			if (width===320 || width===1440) await captureStudy(page,"topics-"+(dark?"night-":"day-")+width);
 		}
 	}
 	await page.focus(".lmap-hills button");
@@ -119,8 +121,10 @@ try {
 	await page.waitForSelector(".lmap-round");
 	await page.click('[data-testid="review-option-A"]');
 	await page.waitForFunction(() => document.querySelector(".lmap-round-heading").textContent.includes("Pending"));
+	await captureStudy(page,"challenge-feedback");
 	await page.click(".lmap-round-heading button");
 	assert.equal(await page.$$eval(".lmap-topic", els => els.length),5);
+	assert.ok(await page.evaluate(()=>document.activeElement.matches(".lmap-topic") && document.activeElement.textContent.includes("Friction")));
 	assert.deepEqual(errors, []);
 	console.log("Learning map fits " + sizes.length + " sizes in light and dark. Keyboard filter, challenge and return passed.");
 } finally {

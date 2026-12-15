@@ -58,13 +58,15 @@
 
 /* Experiment Switcher Tabs */
 .plab-tabs-row {
-	display: flex;
+	display: grid;
+	grid-template-columns:minmax(0,1fr) auto;
 	align-items: center;
 	gap: 0.45rem;
 }
 
+.plab-tabs-row .plab-index { grid-column:1/-1; }
+
 .plab-tabs {
-	flex: 1;
 	min-width: 0;
 	display: grid;
 	grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1037,3 +1039,29 @@
 		transition: none;
 	}
 }
+
+@container plab (max-width: 11rem) {
+	/* At very large text sizes keep both section jumps within reach.
+	   The experiment names stand on their own in the two-column switch. */
+	.plab-tabs-row { grid-template-columns:auto minmax(0,1fr); gap:.25rem .4rem; }
+	.plab-tabs { grid-column:1/-1; }
+	.plab-tab { min-height:1.7rem; padding-block:.15rem; }
+	.plab-apparatus { display:none; }
+	.plab .plab-tabs-row > button.plab-icon-btn { width:1.65rem; min-height:1.65rem; height:1.65rem; }
+	.plab-tabs-row > .plab-icon-btn svg { width:.8rem; height:.8rem; }
+	.plab-tabs-row .plab-index { grid-column:2; gap:0 .38rem; }
+	.plab-tabs-row .plab-index::before { display:none; }
+}
+
+.plab-index {
+	display:flex;
+	align-items:center;
+	flex-wrap:wrap;
+	gap:.36rem .8rem;
+	color:var(--study-accent);
+	font:500 .85rem/1.4 var(--font-ui);
+}
+.plab-index::before { content:""; flex:1; border-top:1px solid var(--study-edge); }
+.plab-index button { min-height:1.7rem; text-decoration:underline; text-underline-offset:.22rem; }
+.plab-index button:hover { color:var(--foreground); }
+.plab [tabindex="-1"]:is(.plab-card,.plab-stage-card):focus-visible { outline:2px solid var(--study-accent); outline-offset:2px; }

@@ -55,12 +55,14 @@ import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from "d3-zoom";
 import type { Simulation, SimulationLinkDatum } from "d3-force";
 import { clusterHue, type Pt } from "./cluster-geometry.ts";
+import { graphCaptions } from "./study/graph-labels";
 import type { RenderedMode } from "@/src/core";
 import {
 	CHARGE_STRENGTH,
 	CLUSTER_PULL_STRENGTH,
 	createGraphSimulation,
 	DEFAULT_PHYSICS_TUNING,
+	DEFAULT_RENDER_SETTINGS,
 	DEFAULT_REGION_TUNING,
 	sanitizePhysicsTuning,
 	sanitizeRegionTuning,
@@ -132,6 +134,7 @@ export interface CanvasColors {
 	edge: string;
 	label: string;
 	hoverText: string;
+	paper?: string;
 	clusterLightness: ClusterLightness;
 }
 
@@ -451,7 +454,9 @@ export function fitTransform(
 ): { x: number; y: number; k: number } {
 	const bw = Math.max(bbox.maxX - bbox.minX, 1e-6);
 	const bh = Math.max(bbox.maxY - bbox.minY, 1e-6);
-	const k = Math.min((w - 2 * padding) / bw, (h - 2 * padding) / bh);
+	// Never magnify a single point (or coincident nodes) to fill the canvas.
+	// Six world pixels per unit leaves a default label at 18 CSS pixels.
+	const k = Math.max(.02, Math.min(6, (w - 2 * padding) / bw, (h - 2 * padding) / bh));
 	const cx = (bbox.minX + bbox.maxX) / 2;
 	const cy = (bbox.minY + bbox.maxY) / 2;
 	return { x: w / 2 - cx * k, y: h / 2 - cy * k, k };
@@ -726,7 +731,7 @@ export class GraphCanvasRenderer {
 		// the ResizeObserver nor setData re-fits over it.
 		if (
 			initialCamera &&
-			typeof initialCamera.k === "number" && Number.isFinite(initialCamera.k) && initialCamera.k > 0 &&
+			typeof initialCamera.k === "number" && Number.isFinite(initialCamera.k) && initialCamera.k >= .02 && initialCamera.k <= 40 &&
 			typeof initialCamera.x === "number" && Number.isFinite(initialCamera.x) &&
 			typeof initialCamera.y === "number" && Number.isFinite(initialCamera.y)
 		) {
@@ -901,6 +906,23 @@ export class GraphCanvasRenderer {
 		this.markDirty();
 	}
 
+	/** Keyboard and toolbar actions move the camera only. Never pin a node,
+	 * start the force simulation or write positions to the graph. */
+	zoomBy(factor: number): void {
+		this.zoomTarget = null;
+		select(this.canvas).call(this.zoomBehavior.scaleBy, factor);
+	}
+
+	locate(id: string): void {
+		const node = this.nodeById.get(id);
+		if (!node || (this.visible && !this.visible.has(id))) return;
+		const x = this.canvas.clientWidth / 2, y = this.canvas.clientHeight / 2;
+		const k = Math.max(4, Math.min(8, this.transform.k));
+		this.zoomTarget = null;
+		select(this.canvas).call(this.zoomBehavior.transform, zoomIdentity.translate(x - node.x*k, y - node.y*k).scale(k));
+		this.callbacks.onSelect(id, {x,y});
+	}
+
 	/** Frame the whole graph (padding included). Keeps the camera on later
 	 *  setData calls — call fit() only for an explicit re-frame (the
 	 *  first-ever open; afterwards the caller-persisted camera wins). */
@@ -909,8 +931,20 @@ export class GraphCanvasRenderer {
 		const w = this.canvas.clientWidth;
 		const h = this.canvas.clientHeight;
 		if (w < 10 || h < 10) return; // layout not ready yet; the ResizeObserver retries
-		const t = fitTransform(this.worldBBox, w, h, 40);
-		this.kFit = t.k;
+		// Positions may have changed since setData. A search or folder filter
+		// must frame only what can currently be seen.
+		const bounds = { minX:Infinity, minY:Infinity, maxX:-Infinity, maxY:-Infinity };
+		for (const node of this.data.nodes) {
+			if (this.visible && !this.visible.has(node.id)) continue;
+			bounds.minX = Math.min(bounds.minX,node.x);
+			bounds.maxX = Math.max(bounds.maxX,node.x);
+			bounds.minY = Math.min(bounds.minY,node.y);
+			bounds.maxY = Math.max(bounds.maxY,node.y);
+		}
+		if (!Number.isFinite(bounds.minX)) return;
+		this.zoomTarget = null;
+		const t = fitTransform(bounds, w, h, 40);
+		if (!this.visible) this.kFit = t.k;
 		this.hasFit = true;
 		select(this.canvas).call(
 			this.zoomBehavior.transform,
@@ -1714,6 +1748,33 @@ export class GraphCanvasRenderer {
 			ctx.restore();
 		}
 
+		// A small unclustered graph needs an overview before its world-space
+		// labels become legible. Explicit zoom preferences still own the gate.
+		let captionedHover = false;
+		if (data.colors.paper && nodeAlpha < .01 && this.labelLines.size <= 16 &&
+			settings.labelZoom === DEFAULT_RENDER_SETTINGS.labelZoom &&
+			!(settings.clusterLabels && this.regionMeta.some(region=>region.label))) {
+			const points = [...this.labelLines.keys()].map(id=>this.nodeById.get(id)!)
+				.filter(node=>node && !isImpNodeId(node.id))
+				.map(node=>({...node,x:node.x*k+tx,y:node.y*k+ty}));
+			const size = Math.min(22, Math.max(12, settings.labelSize*4.8));
+			ctx.save();
+			ctx.setTransform(dpr,0,0,dpr,0,0);
+			ctx.font = "500 "+size+"px "+data.fontFamily;
+			ctx.textAlign = "center";
+			ctx.textBaseline = "middle";
+			ctx.lineJoin = "round";
+			ctx.lineWidth = 5;
+			ctx.strokeStyle = data.colors.paper;
+			ctx.fillStyle = data.colors.hoverText;
+			for (const label of graphCaptions(points,w,h,nodeR*k,size,text=>ctx.measureText(text).width)) {
+				ctx.strokeText(label.text,label.x,label.y);
+				ctx.fillText(label.text,label.x,label.y);
+				if (this.hoverNode?.id===label.id) captionedHover = true;
+			}
+			ctx.restore();
+		}
+
 		// 7. Hover glow (topmost): halo in the node's color + the brightened
 		// name, both on the SAME fade factor. World units like everything
 		// else. Shows even when labels are zoomed out (hover is its own
@@ -1734,7 +1795,7 @@ export class GraphCanvasRenderer {
 				ctx.save();
 				ctx.globalAlpha = this.hoverFade;
 				ctx.font = this.worldLabelFont;
-				drawNameLines(ctx, n.x, n.y, this.labelLines.get(n.id) ?? [], this.world, data.colors.hoverText);
+				if (!captionedHover) drawNameLines(ctx, n.x, n.y, this.labelLines.get(n.id) ?? [], this.world, data.colors.hoverText);
 				ctx.restore();
 			}
 		}

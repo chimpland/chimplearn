@@ -15,6 +15,7 @@ import { nativeSelectionAction, type SelectionAction } from "./selection-action-
 import type { SideThreadAnchor, SideThreadOpenArgs, SideThreadState } from "./use-side-thread";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
+import { walkSideQuestion } from "./voice-navigation";
 import { useRightPanelChrome } from "./right-panel";
 
 /** Ask always opens the selected teaching segment's ONE conversation. Cite
@@ -113,6 +114,7 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 	return (
 		<div className="flex min-h-0 flex-1 flex-col gap-3" data-testid="side-thread" onKeyDown={(event) => {
 				if (!isInteractionScopeEligible(event.currentTarget, controller)) return;
+				if (state.mode === "popover" && walkSideQuestion(event)) return;
 				if (dictation && actionForBinding(eventBinding(event.nativeEvent)) === "toggle-dictation") {
 					event.preventDefault(); event.stopPropagation(); dictation.toggle();
 				} else if (event.key === "Enter") {
@@ -132,7 +134,7 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 				</Button>
 				<HostCloseButton aria-label="Close side conversation" title="Close" onClick={onClose} />
 			</div>}
-			<div ref={scrollRef} data-side-scroll="" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto font-prose">
+			<div ref={scrollRef} data-side-scroll="" role="region" aria-label="Side conversation" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto font-prose">
 				{state.messages.map((message) => (
 					<div key={message.id} data-testid={message.role === "user" ? "side-learner-message" : "side-helper-message"} className={message.role === "user" ? "ml-auto flex w-fit max-w-[70%] flex-col gap-1.5 rounded-xl bg-muted px-3 py-2 text-sm [overflow-wrap:anywhere]" : "flex flex-col gap-1.5 text-sm"}>
 						{message.quotes?.map((quote, index) => <Passage key={index} text={quote} citation={collectCitations(message.quoteCitations?.[index] ?? "")[0]?.citation} />)}
@@ -151,7 +153,7 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 					<button type="button" className="self-start font-ui text-xs text-muted-foreground hover:text-foreground" onClick={() => void onAsk("", true)}>Retry answer</button>
 				)}
 			</div>
-			<div className="flex flex-col gap-1.5 font-prose">
+			<div className="flex flex-col gap-1.5 font-prose" data-side-writer="">
 				{onCurrentStep && <button type="button" data-testid="side-current-step" className="flex items-center gap-1.5 self-start font-ui text-xs text-muted-foreground hover:text-foreground" onClick={onCurrentStep}>
 					Go to current step <ArrowRight aria-hidden="true" className="size-3.5" />
 				</button>}
@@ -176,7 +178,7 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 						<Mic aria-hidden="true" className="size-3.5" />
 					</button></div>}
 					</div>
-					<button type="button" aria-label={state.answering ? "Stop side answer" : "Send side question"}
+					<button type="button" title={state.answering ? "Stop side answer" : "Send to your tutor"} aria-label={state.answering ? "Stop side answer" : "Send side question"}
 						disabled={!state.answering && !question.trim() && !dictation?.active} onClick={state.answering ? onStop : () => void submit()}
 						className={`flex size-9 shrink-0 items-center justify-center rounded-[10px] transition-colors ${state.answering ? "bg-secondary text-foreground hover:bg-accent" : "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40"}`}>
 						{state.answering ? <Square aria-hidden="true" className="size-4" /> : <CornerDownLeft aria-hidden="true" className="size-5" />}

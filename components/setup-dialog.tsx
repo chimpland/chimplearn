@@ -1,4 +1,6 @@
 "use client";
+import { PreferenceLandscape, ProviderRetry } from "./voice-preferences";
+import { walkPreferences, watchPreferenceFrame } from "./voice-dialog";
 /**
  * The first-run setup flow (model-slots wave, 2026-09-20, owner design
  * "A — composer CTA + send interception"): chats cannot start until the
@@ -41,7 +43,7 @@ import { HostDialog } from "@/components/host-dialog";
 import { useInteractionLayers } from "@/components/interaction-layers";
 import type React from "react";
 import { type ModelCatalogEntry, type ModelSlotName, type ModelsSettings, CUSTOM_PROVIDER } from "@/src/core";
-import { prettyModel } from "@/components/usage-format";
+import { pickerLabel, SLOT_META } from "@/components/voice-picker";
 import { ModelMenuList } from "@/components/settings/model-menu";
 import { MenuShell } from "@/components/menu-shell";
 import { notifySettingsSaved, useSettingsSaved } from "@/components/settings-signal";
@@ -56,13 +58,6 @@ import { defaultOrderLevel, populateLevel, THINKING_LABEL } from "@/components/t
 import { ThinkingMenuList } from "@/components/settings/model-menu";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 
-/** The pickers' slot identity — same roster language as the Agent
- *  section's slot rows. */
-const SLOT_META: Record<ModelSlotName, { label: string; roster: string }> = {
-	strong: { label: "Strong", roster: "Prober, teacher" },
-	cheap: { label: "Cheap", roster: "Researcher, demo builder, extractor, auditor" },
-	vision: { label: "Vision", roster: "Visual maker + PDF reader" },
-};
 const SLOT_ORDER: readonly ModelSlotName[] = ["strong", "cheap", "vision"];
 
 /** The GET /api/models response fields the flow consumes. */
@@ -124,6 +119,7 @@ export function prefillLevelFromPin(
  * shape-gates write user-facing error text). */
 export function SetupKeysBody({
 	providers,
+	retryProviders,
 	provider,
 	value,
 	saving,
@@ -141,6 +137,7 @@ export function SetupKeysBody({
 	/** The full provider roster (GET /api/keys providers) — undefined
 	 *  while it loads; the picker renders an honest empty state then. */
 	providers: ProviderKeyInfo[] | undefined;
+	retryProviders?: () => void;
 	/** The chosen provider; null = the picker trigger reads "Pick a
 	 *  provider…". */
 	provider: ProviderKeyInfo | null;
@@ -162,15 +159,19 @@ export function SetupKeysBody({
 }) {
 	return (
 		<div className="flex flex-col gap-3 px-6 py-5" data-testid="setup-stage-keys">
+			<h3 className="pref-stage">Connect a provider</h3>
 			<p className="text-xs text-muted-foreground">
 				Choose your AI provider and paste its API key. You’ll pick your models next.
 			</p>
 			<div className="flex flex-col gap-2">
+				{retryProviders && <ProviderRetry retry={retryProviders}/>}
+				{!providers && !retryProviders && <p role="status">Loading providers…</p>}
 				<div ref={menuAnchor} className="relative max-w-96">
 					<button
 						type="button"
 						aria-label="Provider"
 						data-testid="setup-key-provider"
+						disabled={!providers}
 						aria-expanded={menuOpen}
 						onClick={onToggleMenu}
 						className="flex h-7 w-full items-center gap-1 rounded-sm border border-border bg-background px-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50"
@@ -181,7 +182,7 @@ export function SetupKeysBody({
 						</span>
 					</button>
 					{menuOpen && (
-						<MenuShell
+						<MenuShell restorePicker="trigger" fitViewport
 							anchorRef={menuAnchor}
 							testid="setup-key-provider-menu"
 							onClose={() => { onCloseMenu?.(); return "closed"; }}
@@ -291,16 +292,22 @@ function OpenSetupDialog({ onClose, onDone }: SetupDialogProps) {
 	// re-runs on it, so saving a key widens the catalog. Incomplete saved
 	// slots advance to pickers; complete saved slots just close setup.
 	const [keysTick, setKeysTick] = useState(0);
+	const [keysFailed, setKeysFailed] = useState(false);
 	useSettingsSaved((section) => {
 		if (section === "keys") setKeysTick((t) => t + 1);
 	});
 
 	useEffect(() => {
 		let cancelled = false;
+		setKeysFailed(false);
 		fetch("/api/keys")
-			.then((r) => r.json())
-			.then((b: { providers?: ProviderKeyInfo[] }) => { if (!cancelled) setKeyProviders(b.providers ?? []); })
-			.catch(() => { if (!cancelled) setKeyProviders([]); });
+			.then(async response => {
+				if (!response.ok) throw new Error("Provider read failed");
+				const body = await response.json() as { providers?: ProviderKeyInfo[] };
+				if (!Array.isArray(body.providers)) throw new Error("Missing providers");
+				if (!cancelled) setKeyProviders(body.providers);
+			})
+			.catch(() => { if (!cancelled) setKeysFailed(true); });
 		return () => { cancelled = true; };
 	}, [keysTick]);
 
@@ -418,6 +425,7 @@ function OpenSetupDialog({ onClose, onDone }: SetupDialogProps) {
 	}
 
 	const keysBody = <SetupKeysBody
+		retryProviders={keysFailed ? () => setKeysTick(t => t + 1) : undefined}
 		providers={keyProviders ? [...keyProviders, CUSTOM_PROVIDER_INFO] : undefined}
 		provider={keyProvider}
 		value={keyValue}
@@ -436,10 +444,11 @@ function OpenSetupDialog({ onClose, onDone }: SetupDialogProps) {
 
 	return <HostDialog open onClose={() => { onClose(); return "closed"; }} aria-label="Set up your models"
 		backdropProps={{ className: "fixed inset-0 z-50 flex items-center justify-center bg-background/80", "data-testid": "setup-backdrop" }}
-		frame={<div data-testid="setup-dialog"
+		frame={<div data-testid="setup-dialog" onKeyDown={walkPreferences}
 			className="settings-dialog-pop flex max-h-[85vh] w-[640px] max-w-[90vw] flex-col overflow-hidden rounded-md border border-border bg-card shadow-xl"
 			onClick={(e) => e.stopPropagation()} />}>
 				<header className="flex h-15 shrink-0 items-center gap-3 border-b border-border px-5">
+					<PreferenceLandscape/>
 					<h2 className="font-title text-2xl tracking-tight">Set up your models</h2>
 					<Hint label="Close" binding="escape" side="left">
 <button
@@ -454,6 +463,7 @@ function OpenSetupDialog({ onClose, onDone }: SetupDialogProps) {
 </Hint>
 				</header>
 
+				<div ref={watchPreferenceFrame} className="pref-setup-body" tabIndex={-1}>
 				{catalogFailure && (
 					<p role="alert" data-testid="setup-catalog-error" className="px-6 py-3 text-sm text-foreground">
 						{catalogFailure} <button type="button" data-testid="setup-retry" className="underline" onClick={refresh}>Retry</button>
@@ -462,9 +472,10 @@ function OpenSetupDialog({ onClose, onDone }: SetupDialogProps) {
 				{stage === "loading" ? (
 					!failed && <p data-testid="setup-stage-loading" role="status" className="px-6 py-5 text-xs text-muted-foreground">Loading models…</p>
 				) : stage === "keys" ? (
-					<div className="flex flex-col px-6 py-5">{keysBody}</div>
+					keysBody
 				) : (
 					<div className="flex flex-col gap-4 overflow-y-auto px-6 py-5" data-testid="setup-stage-pickers">
+						<h3 className="pref-stage">Choose your models</h3>
 						<p className="text-xs text-muted-foreground">
 							Pick the model for each tier. All three are required before chats can start.
 						</p>
@@ -504,7 +515,7 @@ function OpenSetupDialog({ onClose, onDone }: SetupDialogProps) {
 												onClick={() => setOpenMenu(openMenu?.slot === slot && openMenu.kind === "model" ? null : { slot, kind: "model" })}
 												className="flex h-7 min-w-40 w-full items-center gap-1 rounded-sm border border-border bg-background px-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50"
 											>
-												<span className="min-w-0 flex-1 truncate">{entry ? prettyModel(entry.id) : "Pick a model…"}</span>
+												<span className="min-w-0 flex-1 truncate">{entry ? pickerLabel(available, entry.provider, entry.id) : "Pick a model…"}</span>
 												<span aria-hidden className="text-muted-foreground">
 													▾
 												</span>
@@ -520,7 +531,7 @@ function OpenSetupDialog({ onClose, onDone }: SetupDialogProps) {
 											    ordering hazard. Live-caught by the owner 2026-10-09: every
 											    setup picker opened dead until a window resize. */}
 											{openMenu?.slot === slot && openMenu.kind === "model" && (
-												<MenuShell
+												<MenuShell restorePicker="trigger" fitViewport
 													anchorTestid={`setup-trigger-${slot}`}
 													testid={`setup-menu-${slot}`}
 													onClose={() => { setOpenMenu(null); return "closed"; }}
@@ -529,6 +540,7 @@ function OpenSetupDialog({ onClose, onDone }: SetupDialogProps) {
 													menuClass="flex w-[22rem] flex-col rounded-xl border border-border bg-card p-2 text-xs shadow-xl"
 												>
 													<ModelMenuList
+														scope={SLOT_META[slot].label + " model"}
 														models={slotCatalog}
 														effectiveId={entry?.id}
 														effectiveProvider={entry?.provider}
@@ -571,7 +583,7 @@ function OpenSetupDialog({ onClose, onDone }: SetupDialogProps) {
 												</span>
 											</button>
 											{openMenu?.slot === slot && openMenu.kind === "thinking" && (
-												<MenuShell
+												<MenuShell restorePicker="trigger" fitViewport
 													anchorTestid={`setup-thinking-${slot}`}
 													testid={`setup-thinking-menu-${slot}`}
 													onClose={() => { setOpenMenu(null); return "closed"; }}
@@ -605,9 +617,10 @@ function OpenSetupDialog({ onClose, onDone }: SetupDialogProps) {
 							>
 								{saving ? "Saving…" : "Save models"}
 							</button>
-							{error && <p className="text-xs text-error">{error}</p>}
+							{error && <p role="alert" className="text-xs text-error">{error}</p>}
 						</div>
 					</div>
 				)}
+				</div>
 		</HostDialog>;
 }

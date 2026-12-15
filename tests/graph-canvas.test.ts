@@ -10,6 +10,7 @@
  */
 
 import assert from "node:assert/strict";
+import { graphCaptions } from "../components/study/graph-labels.ts";
 import { describe, it, it as test } from "node:test";
 import {
 	applyClusterLabels,
@@ -99,6 +100,31 @@ describe("d3 camera composition (the persisted-camera restore path)", () => {
 	});
 });
 
+describe("knowledge graph captions", () => {
+	const measure = (value:string) => value.length*8;
+	test("fits long and edge labels, omits off-screen nodes and protects nearby discs",()=>{
+		const tags = graphCaptions([
+			{id:"left",x:10,y:50,label:"Position"},
+			{id:"next",x:25,y:70,label:"Next"},
+			{id:"edge",x:175,y:145,label:"A long topic ".repeat(12)},
+			{id:"away",x:-25,y:30,label:"Offscreen"},
+		],180,150,7,14,measure);
+		assert.equal(tags.length,3);
+		assert.ok(tags[0]!.y<50,"put the name above the point when a neighbor is below");
+		assert.ok(tags[2]!.text.endsWith("…"));
+		for (const tag of tags) {
+			assert.ok(tag.x>=measure(tag.text)/2 && tag.x+measure(tag.text)/2<=180);
+			assert.ok(tag.y>=7 && tag.y<=143);
+		}
+	});
+
+	test("coincident captions leave space for one another",()=>{
+		const tags = graphCaptions(["x","y","z"].map(id=>({id,x:90,y:60,label:id})),180,150,7,14,measure);
+		assert.equal(tags.length,2);
+		assert.ok(Math.abs(tags[0]!.y-tags[1]!.y)>14);
+	});
+});
+
 describe("fitTransform", () => {
 	test("centers the bbox and respects padding", () => {
 		// A 100x50 graph in a 500x300 viewport, 40px padding:
@@ -109,6 +135,13 @@ describe("fitTransform", () => {
 		assert.ok(Math.abs(t.y - 150) < 1e-9, `y=${t.y}`);
 		// World center maps to viewport center:
 		assert.ok(Math.abs(0 * t.k + t.x - 250) < 1e-9);
+	});
+
+	test("a lone node stays readable at fit and a very short pane cannot invert the view", () => {
+		const t = fitTransform({minX:13,maxX:13,minY:-9,maxY:-9},1100,640,40);
+		assert.equal(t.k,6);
+		assert.deepEqual([13*t.k+t.x,-9*t.k+t.y],[550,320]);
+		assert.ok(fitTransform({minX:1,maxX:50,minY:1,maxY:50},100,56,40).k>0);
 	});
 
 	test("never returns a non-positive scale for degenerate bboxes", () => {

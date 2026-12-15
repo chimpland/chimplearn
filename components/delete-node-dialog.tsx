@@ -1,5 +1,7 @@
 "use client";
 
+import { walkPreferences } from "@/components/voice-dialog";
+
 import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { HostDialog } from "@/components/host-dialog";
 
@@ -53,7 +55,7 @@ export function DeleteNodeBody({
 			role="dialog"
 			aria-modal="true"
 			aria-label="Delete node"
-			data-testid="delete-node-dialog"
+			data-testid="delete-node-dialog" data-pref-confirm="" onKeyDown={walkPreferences}
 			onClick={(e) => e.stopPropagation()}
 			className="w-[32rem] max-w-[calc(100vw-2rem)] rounded-xl border bg-card p-5 shadow-xl"
 		>

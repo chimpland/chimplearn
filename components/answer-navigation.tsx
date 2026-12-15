@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { BookOpen } from "lucide-react";
+import { ArrowUpToLine, BookOpen, Columns2, MoveHorizontal } from "lucide-react";
 import { freeResponsePart } from "./voice-commands";
 import { scrollNearest } from "./dock-switch";
 
@@ -46,6 +46,7 @@ function promptScroller(panes: HTMLElement) {
 }
 
 const highlights = new WeakMap<HTMLElement, Animation>();
+const partJump = "chimplearn:prompt-jump";
 
 export function showPrompt(panes: HTMLElement, name?: string) {
 	const area = promptScroller(panes);
@@ -61,6 +62,8 @@ export function showPrompt(panes: HTMLElement, name?: string) {
 			highlights.set(panes, node.animate([{backgroundColor:"var(--page-wash)"}, {backgroundColor:"transparent"}], 1100));
 	} else area.scrollTop = 0;
 	if (!area.hasAttribute("data-dock-viewport")) revealInAnswer(area);
+	const Event = panes.ownerDocument.defaultView?.CustomEvent;
+	if (Event) panes.dispatchEvent(new Event(partJump, { detail: name ?? "" }));
 	return true;
 }
 
@@ -69,6 +72,50 @@ export function PromptTitle({ children, question, className }: {
 }) {
 	const ref = useRef<HTMLDivElement>(null);
 	const [names, setNames] = useState<string[]>([]);
+	const [part, setPart] = useState("");
+	const [wide, setWide] = useState(false);
+	// Measure the actual wrapped question, including details. Extra lines in
+	// the options shouldn't reserve space at the expense of a shorter stem.
+	useLayoutEffect(() => {
+		const stem = ref.current?.closest<HTMLElement>("[data-question-part]");
+		const panes = stem?.closest<HTMLElement>("[data-answer-panes]");
+		if (!panes || !stem || !panes.querySelector("[data-question-options]") || typeof ResizeObserver === "undefined") return;
+		const measure = () => panes.style.setProperty("--stem-height", Math.ceil(stem.getBoundingClientRect().height) + "px");
+		measure();
+		const resize = new ResizeObserver(measure);
+		resize.observe(stem);
+		return () => {
+			resize.disconnect();
+			panes.style.removeProperty("--stem-height");
+		};
+	}, []);
+	useLayoutEffect(() => {
+		const title = ref.current;
+		const panes = title?.closest<HTMLElement>("[data-answer-panes]");
+		if (!title || !panes || names.length < 2) return;
+		// Several parts may fit on the final screen. Keep the requested
+		// part marked until an actual scroll changes the reading position.
+		let destination: number | undefined;
+		const choose = (event: Event) => {
+			destination = promptScroller(panes)?.scrollTop;
+			setPart((event as CustomEvent<string>).detail);
+		};
+		const dock = panes.closest<HTMLElement>("[data-dock-viewport]") ?? panes;
+		const follow = (event: Event) => {
+			if (event.target instanceof Element && event.target.closest("[data-answer-editor]")) return;
+			const area = promptScroller(panes);
+			if (!area || area !== event.target || area.scrollTop === destination) return;
+			destination = undefined;
+			const edge = title.getBoundingClientRect().bottom + 16;
+			setPart(area.scrollTop < 1 ? "" : promptParts(panes).findLast(entry => entry.node.getBoundingClientRect().top < edge)?.name ?? "");
+		};
+		panes.addEventListener(partJump, choose);
+		dock.addEventListener("scroll", follow, true);
+		return () => {
+			panes.removeEventListener(partJump, choose);
+			dock.removeEventListener("scroll", follow, true);
+		};
+	}, [names]);
 	useLayoutEffect(() => {
 		const panes = ref.current?.closest<HTMLElement>("[data-answer-panes]");
 		if (!panes || !question) return;
@@ -89,11 +136,17 @@ export function PromptTitle({ children, question, className }: {
 	}
 	return <div ref={ref} className={className} data-prompt-title="">
 		<span><BookOpen size={16} aria-hidden/><span>{children}</span></span>
+		{!question && <button type="button" className="cl-widen" aria-pressed={wide}
+			title={wide ? "Restore notebook width" : "Give the question more room"}
+			onClick={() => setWide(!wide)}>
+			{wide ? <Columns2 size={15} aria-hidden/> : <MoveHorizontal size={15} aria-hidden/>}
+			{wide ? "Restore split" : "Widen question"}
+		</button>}
 		{question && names.length >= 2 && <nav aria-label="Question parts"
 			onKeyDown={e => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); }}>
-			<button type="button" onClick={()=>go()} aria-label="Start of question">Start</button>
+			<button type="button" onClick={()=>go()} aria-label="Start of question" aria-current={!part ? "location" : undefined}><ArrowUpToLine size={17} aria-hidden/><span>Start</span></button>
 			{names.map(name=><button key={name} type="button" data-prompt-jump={name}
-				aria-label={"Show question part " + name} onClick={()=>go(name)}>{name}</button>)}
+				aria-label={"Show question part " + name} aria-current={part === name ? "location" : undefined} onClick={()=>go(name)}>{name}</button>)}
 		</nav>}
 	</div>;
 }

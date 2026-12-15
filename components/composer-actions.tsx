@@ -32,6 +32,7 @@ export function NodePickerControl({ count, onOpen, onClear, disabled, triggerRef
 			<button
 				type="button"
 				data-testid="practice-props-chip"
+				title="Choose topics from your knowledge graph"
 				ref={triggerRef}
 				disabled={disabled}
 				onClick={onOpen}

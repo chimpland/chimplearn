@@ -50,6 +50,7 @@ export function StatsBar({
 	dictationSlot,
 	chatId,
 	leadingSlot,
+	emptyModelLabel,
 	onModelChange,
 	portalHostRef,
 }: {
@@ -76,6 +77,7 @@ export function StatsBar({
 	 *  composer's teach | practice switch rides here — before the session
 	 *  data (which renders nothing pre-chat on that surface). */
 	leadingSlot?: ReactNode;
+	emptyModelLabel?: string;
 }) {
 	const [open, setOpen] = useState(false);
 	const [selectedModel, setSelectedModel] = useState<string | undefined>();
@@ -220,7 +222,7 @@ export function StatsBar({
 			{/* The model + thinking control — one controller for the conversation
 			    agents (prober/teacher); the record's `turns` above still folds
 			    the ACTUAL models billed, regardless of what the picker says. */}
-			<ModelControl chatId={chatId} onModelChange={modelChanged} />
+			<ModelControl emptyLabel={emptyModelLabel} chatId={chatId} onModelChange={modelChanged} />
 		</div>
 	);
 }

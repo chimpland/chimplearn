@@ -130,6 +130,11 @@ test("typing reasoning holds the equation in view until the reader scrolls back 
 			preview.scrollTop = y;
 			preview.dispatchEvent(new dom.window.Event("scroll"));
 		};
+		// The editor may render between a trackpad gesture and the
+		// browser's next scroll event. The first keystroke must hold too.
+		preview.scrollTop = 80;
+		await type(lines + "\ny = 23");
+		assert.equal(top, 80);
 		preview.scrollLeft = 30;
 		scroll(125);
 		await type(lines + "\ny = 25");
@@ -141,6 +146,36 @@ test("typing reasoning holds the equation in view until the reader scrolls back 
 		await type(lines + "\ny = 25\nz = 3\nx + y");
 		assert.equal(top, preview.scrollHeight - 100);
 		assert.equal(preview.scrollLeft, 30);
+	}, true);
+});
+
+test("keeping a preview equation is local and a recalculation retires it", async () => {
+	let markdown = "";
+	function Editor() {
+		const [value, setValue] = useState("");
+		return <VoiceField kind="choice" value={value} onChange={text => { markdown = text; setValue(text); }}>
+			{field => <input value={field.value} onInput={e => field.onValueChange(e.currentTarget.value)}/>}
+		</VoiceField>;
+	}
+	await withEditor(<Editor/>, async ({ host }) => {
+		const input = host.querySelector("input")!;
+		const type = (text: string) => act(async () => {
+			input.value = text;
+			input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+		});
+		const lines = "x = 5\nx * 32";
+		await type(lines);
+		const button = host.querySelector<HTMLButtonElement>('[aria-label="Keep equation 2 in view"]')!;
+		assert.equal(button.type, "button");
+		await act(async () => button.click());
+		assert.equal(markdown, typedSheet(lines).markdown);
+		await type(lines + "\nI will check the units.");
+		assert.equal(host.querySelectorAll(".voice-preview > div:not([hidden])").length, 1);
+		assert.match(host.querySelector(".voice-preview[data-held] [aria-pressed=true]")!.parentElement!.textContent!, /160/);
+		await type("x = 6\nx * 32\nI will check the units.");
+		assert.equal(host.querySelector(".voice-preview[data-held]"), null);
+		assert.match(markdown, /192/);
+		assert.doesNotMatch(markdown, /160|Show all|Keep equation/);
 	}, true);
 });
 

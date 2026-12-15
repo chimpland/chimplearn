@@ -1,5 +1,6 @@
 "use client";
 
+import { scrollLabSection } from "./navigation";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
 	Check,
@@ -1145,8 +1146,14 @@ export function PhysicsLab({ command, onEarn, onInsert, earned, initialLab = "pu
 	};
 
 	// Keep friction next to the diagram so a paused push responds in view.
+	const lab = useRef<HTMLElement>(null);
+	function jump(selector:string) {
+		const target = lab.current?.querySelector<HTMLElement>(selector);
+		target?.focus({preventScroll:true});
+		scrollLabSection(lab.current,selector);
+	}
 	const parameters = (
-		<div className="plab-card plab-params">
+		<div className="plab-card plab-params" tabIndex={-1} role="group" aria-label="Experiment controls">
 			<div className="plab-params-head">
 				<span className="plab-section-kicker">Parameters</span>
 				{state.activeLab === "carts" && (
@@ -1213,7 +1220,7 @@ export function PhysicsLab({ command, onEarn, onInsert, earned, initialLab = "pu
 	);
 
 	return (
-		<section className="plab" aria-label="Interactive Physics Lab" data-lab={state.activeLab}>
+		<section className="plab" ref={lab} aria-label="Interactive Physics Lab" data-lab={state.activeLab}>
 			{/* Experiment tabs + voice help toggle */}
 			<div className="plab-tabs-row">
 				<div className="plab-tabs" role="tablist" aria-label="Physics experiments" onKeyDown={navigateChoices}>
@@ -1252,6 +1259,10 @@ export function PhysicsLab({ command, onEarn, onInsert, earned, initialLab = "pu
 				>
 					<CircleHelp size={15} />
 				</button>
+				<nav className="plab-index" aria-label="Experiment sections">
+					<button type="button" onClick={()=>jump(".plab-challenge")}>Predictions</button>
+					<button type="button" onClick={()=>jump(".plab-params")}>Controls</button>
+				</nav>
 			</div>
 
 			{/* Voice feedback strip */}
@@ -1287,7 +1298,7 @@ export function PhysicsLab({ command, onEarn, onInsert, earned, initialLab = "pu
 			)}
 
 			{/* Hand-crafted SVG simulation stage */}
-			<div className="plab-stage-card" role="tabpanel" id={`${uid}-stage`} aria-labelledby={`${uid}-tab-${state.activeLab}`}>
+			<div className="plab-stage-card" tabIndex={-1} role="tabpanel" id={`${uid}-stage`} aria-labelledby={`${uid}-tab-${state.activeLab}`}>
 				<div className="plab-stage-bar">
 					<span className="plab-time-pill" data-testid="plab-time">
 						t = {fmtNum(state.time, 2)} s
@@ -1449,7 +1460,7 @@ export function PhysicsLab({ command, onEarn, onInsert, earned, initialLab = "pu
 			</div>
 
 			{/* Prediction-Before-Reveal Challenge Card */}
-			<div className="plab-card plab-challenge" data-revealed={record.revealed || undefined}>
+			<div className="plab-card plab-challenge" role="group" tabIndex={-1} aria-label="Predictions" data-revealed={record.revealed || undefined}>
 				<div className="plab-challenge-head">
 					<div className="plab-challenge-meta">
 						<Sparkles size={13} className="plab-accent-icon" />
@@ -1550,6 +1561,9 @@ export function PhysicsLab({ command, onEarn, onInsert, earned, initialLab = "pu
 			</div>
 
 			{!force && parameters}
+			<div className="plab-index">
+				<button type="button" onClick={()=>jump(".plab-stage-card")}>Back to experiment</button>
+			</div>
 		</section>
 	);
 }

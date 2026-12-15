@@ -59,7 +59,7 @@ function readiness(topic: MapTopic, now: number) {
 function TopicRow({ topic, now, start }: { topic: MapTopic; now: number; start: () => void }) {
 	const { stage, calibration, misses, confidentMiss, cards, number } = topic;
 	return (
-		<button type="button" className="lmap-topic" data-stage={stage} onClick={start}>
+		<button type="button" className="lmap-topic" data-topic-number={number} data-stage={stage} onClick={start}>
 			<span className="lmap-topic-title"><b>{number}</b><strong>{topic.label}</strong><ArrowRight size={16} aria-hidden="true"/></span>
 			{topic.lesson && <small>{topic.lesson}</small>}
 			<span className="lmap-cta">Challenge topic {number}{!topic.due && " · Practice early"}</span>
@@ -114,6 +114,7 @@ export function LearningMap({ cards, records, onGrade, challenge, command, unava
 	const [notice, setNotice] = useState(challenge !== undefined && !initial ? "Choose a topic number shown below." : "");
 	const top = useRef<HTMLDivElement>(null);
 	const last = useRef(0);
+	const returning = useRef<string | null>(null);
 	const active = topics.find(t => t.id === focus?.id);
 	const visible = filter === "All" ? topics : topics.filter(t => t.stage === filter);
 	// A newly due miss takes the suggestion slot without commandeering
@@ -126,6 +127,7 @@ export function LearningMap({ cards, records, onGrade, challenge, command, unava
 		setFocus(pick(topic));
 	}
 	function show(stage: Filter) {
+		returning.current = focus?.id ?? null;
 		setFilter(stage);
 		setFocus(null);
 		setNotice("");
@@ -133,6 +135,13 @@ export function LearningMap({ cards, records, onGrade, challenge, command, unava
 	useLayoutEffect(() => {
 		const body = top.current?.closest(".study-body");
 		if (body) body.scrollTop = 0;
+		if (focus || !returning.current) return;
+		// The topic may have changed position or moved to a new stage.
+		const topic = topics.find(row=>row.id === returning.current);
+		returning.current = null;
+		const button = top.current?.querySelector<HTMLButtonElement>('[data-topic-number="'+topic?.number+'"]');
+		button?.focus({preventScroll:true});
+		button?.scrollIntoView?.({block:"nearest"});
 	}, [focus, filter]);
 
 	const words = command?.text.trim().toLowerCase().replace(/[.!?]+$/, "").replace(/\s+/g, " ") ?? "";
@@ -196,6 +205,7 @@ export function LearningMap({ cards, records, onGrade, challenge, command, unava
 		<section className="lmap-pick" aria-label="Suggested challenge">
 			<p className="study-note" role="status">{notice || (first ?
 				`Say “challenge topic ${first.number}” to start.` : "No topics here yet. Say “show all”.")}</p>
+			{!first && <button type="button" className="study-secondary" onClick={()=>show("All")}>Show all topics</button>}
 			{first && <TopicRow topic={first} now={map.now} start={() => start(first)}/>}
 		</section>
 		<Calibration stats={map.calibration} total={map.attempts}/>

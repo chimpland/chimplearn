@@ -23,6 +23,10 @@
  */
 
 import { useEffect, useId, useRef, useState } from "react";
+import { PreferenceLandscape, useShortcutFilter } from "./voice-preferences";
+import { walkPreferences, watchPreferenceFrame } from "./voice-dialog";
+import { X } from "lucide-react";
+import { walkNotebook } from "./voice-navigation";
 import { HostDialog } from "@/components/host-dialog";
 import { useOptionalInteractionLayers } from "@/components/interaction-layers";
 import { useRouter } from "next/navigation";
@@ -81,6 +85,7 @@ export function KeyboardShortcuts() {
 					}
 					return;
 				}
+				if (controller && walkNotebook(e, controller)) return;
 				if (e.shiftKey) {
 					if (!dispatchFocusedPluginShortcut("cycle-thinking", controller))
 						window.dispatchEvent(new CustomEvent("lh:kbd-cycle-thinking"));
@@ -146,6 +151,9 @@ export function KeyboardShortcuts() {
 					handlersRef.current.router.push("/");
 					break;
 				case "cheat-sheet":
+					// The dialog focuses its search immediately. Keep the opening
+					// keystroke out of the new input.
+					e.preventDefault();
 					handlersRef.current.setCheatOpen(true);
 					break;
 				case "toggle-sidebar":
@@ -171,6 +179,7 @@ export function KeyboardShortcuts() {
 				default:
 					if (dispatchFocusedPluginShortcut(action, controller)) break;
 					if (panel) break;
+					if (action === "open-model-picker") e.preventDefault();
 					// Core dictation is a background-page service, not a modal
 					// command. A foreground plugin gets its focused claim above.
 					if (action === "toggle-dictation" && !isInteractionScopeEligible(document.body, controller)) break;
@@ -181,15 +190,18 @@ export function KeyboardShortcuts() {
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [controller, manager]);
 
-	return <CheatSheet open={cheatOpen} onClose={() => setCheatOpen(false)} />;
+	return cheatOpen ? <CheatSheet open onClose={() => setCheatOpen(false)} /> : null;
 }
 
-/** The ? overlay — the registry rendered as a table (grouped by scope).
- *  Until the settings milestone ships an editor, this is how shortcuts
- *  stay discoverable. */
+/** The searchable reference uses the same active bindings as Settings. */
 function CheatSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 	const headingId = useId();
-	const { rows: pluginRows } = usePluginShortcutRows();
+	const { rows } = usePluginShortcutRows();
+	const { matches, search } = useShortcutFilter();
+	const coreRows = KEYBOARD_ACTIONS.filter(action => matches(action.label,bindingForAction(action.id),action.scope));
+	const pluginRows = rows.filter(row => matches(row.name,row.binding ?? "",row.pluginName));
+	const showLessonKeys = !actionForBinding("f6") && !rows.some(row => row.status === "active" && row.binding === "f6")
+		&& matches("Lesson navigation", "f6", "chat");
 	const scopes = ["global", "chat", "graph"] as const;
 	const scopeLabels: Record<(typeof scopes)[number], string> = {
 		global: "Global",
@@ -203,22 +215,28 @@ function CheatSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 				className: "fixed inset-0 z-50 flex items-center justify-center bg-black/50",
 			}}
 			frame={<div
-				className="max-h-[80vh] w-full max-w-[36rem] overflow-y-auto rounded-xl border bg-card p-5 shadow-2xl"
+				className="pref-reference flex w-[38rem] flex-col overflow-hidden rounded-xl border bg-card shadow-2xl"
+				onKeyDown={walkPreferences}
 				onClick={(e) => e.stopPropagation()}
 			/>}
 		>
-				<div className="mb-4 flex items-baseline justify-between">
-					<span id={headingId} role="heading" aria-level={2} className="text-sm font-medium text-card-foreground">Keyboard shortcuts</span>
-					<span className="text-xs text-muted-foreground">Esc to close</span>
-				</div>
+				<header>
+					<PreferenceLandscape/>
+					<span id={headingId} role="heading" aria-level={2}>Keyboard shortcuts</span>
+					<button type="button" aria-label="Close shortcuts" title="Close (Esc)" onClick={onClose}><X size={18}/></button>
+				</header>
+				<div ref={watchPreferenceFrame} className="pref-pages">
+				{search(!coreRows.length && !pluginRows.length && !showLessonKeys)}
 				{scopes.map((scope) => {
-					const actions = KEYBOARD_ACTIONS.filter((a) => a.scope === scope);
-					if (actions.length === 0) return null;
+					const actions = coreRows.filter((a) => a.scope === scope);
+					if (!actions.length && !(scope === "chat" && showLessonKeys)) return null;
 					return (
 						<div key={scope} className="mb-4">
 							<div className="mb-1.5 text-xs uppercase tracking-widest text-muted-foreground/70">
 								{scopeLabels[scope]}
 							</div>
+							{scope === "chat" && showLessonKeys &&
+								<p className="mb-2 text-sm text-muted-foreground">In a lesson, press <kbd>F6</kbd> to move between groups of controls. Use <kbd>Tab</kbd> within the lesson and <kbd>Esc</kbd> to return to your work.</p>}
 							<div className="flex flex-col gap-1">
 								{actions.map((a) => {
 									const binding = bindingForAction(a.id);
@@ -242,6 +260,7 @@ function CheatSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 						<div className="text-xs text-muted-foreground/70">{pluginShortcutScopeLabel(row)}{row.reason ? ` · Inactive: ${row.reason}` : ""}</div>
 					</div>)}
 				</div>)}
+				</div>
 		</HostDialog>
 	);
 }

@@ -174,7 +174,7 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 			    card is exactly the stacked one. */}
 			<div className={columns ? "grid" : "contents"} style={columnStyle}>
 			<div ref={questionColRef} className={columns ? "min-w-0 [&>*:last-child]:mb-0" : "contents"}>
-			<div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+			<div data-answer-record="" className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
 				{/* The tool's OWN name first (owner 2026-10-09): probe-phase
 			    cards label Probe/Recall — the phase boundary visible in the
 			    transcript. No `tool` on old records: kind labels as before. */}
@@ -188,7 +188,7 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 						<StatusBadge text="incorrect" color="var(--lh-error)" />
 					))}
 			</div>
-			<div ref={questionTextRef} className="mb-3 font-medium">
+			<div ref={questionTextRef} data-answer-statement="" className="mb-3 font-medium">
 				<ToolContentResponse>{answer.questionText}</ToolContentResponse>
 			</div>
 			{parsedDetails && (
@@ -246,7 +246,10 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 			    ask never had one, and records from before the feature carry no
 			    field — nothing to show, nothing rendered. */}
 			{isQuiz && answer.confidence != null && (
-				<ConfidenceReadout value={answer.confidence} className="mt-3" data-testid="answered-confidence" />
+				<div className="cl-confidence-record mt-3">
+					<span>Confidence</span>
+					<ConfidenceReadout value={answer.confidence} className="min-w-0 flex-1" data-testid="answered-confidence" />
+				</div>
 			)}
 			{answer.dontKnow && isQuiz && (
 				<div className="mt-2 text-sm text-muted-foreground">Answered “I don't know”.</div>

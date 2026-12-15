@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build } from "esbuild";
 import puppeteer from "puppeteer-core";
+import { captureStudy } from "./study-layout-capture.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const styles = ["study", "physics-lab"].map(name =>
@@ -114,6 +115,11 @@ try {
 			const expected = width <= 1110 ? Math.min(410, width) : Math.min(454, Math.max(368, width * 0.33));
 			assert.ok(Math.abs(result.panelWidth - expected) < 1, size);
 			assert.deepEqual(result.issues, [], size);
+			if (width === 320 || width === 1440) {
+				await captureStudy(page, "forces-prediction-" + scheme + "-" + width);
+				await page.$eval(".study-body", node => node.scrollTop = 0);
+				await captureStudy(page, "forces-" + scheme + "-" + width);
+			}
 		}
 	}
 	assert.deepEqual(errors, []);

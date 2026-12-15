@@ -49,6 +49,7 @@ const {outputFiles} = await build({
 			}});
 			window.fetch = async (url,options)=>{
 				if (url!=="/api/study" || options?.method==="POST") {window.calls.posts++;throw Error("Unexpected request");}
+				if (window.noCards) return Response.json({cards:[]});
 				if (window.lessonsDown) return new Response("", {status:503});
 				return Response.json({cards:starter.map((card,i)=>({
 					...card,topicId:"wind",topic:"Wind",id:"review-"+String(i).repeat(32),
@@ -77,6 +78,7 @@ const {outputFiles} = await build({
 	plugins:[{name:"study-core",setup(builder){
 		builder.onLoad({filter:/\/src\/core\/index\.ts$/},()=>({
 			contents:[
+				'export {fuzzyScore} from "./fuzzy.ts";',
 				'export {readContentSpans} from "./content-reader.ts";',
 				'export {parseComposerTokens} from "./composer-tokens.ts";',
 				'export {filePathLabel, isDirectoryReference} from "./file-paths.ts";',
@@ -174,14 +176,18 @@ try {
 		};
 		const span = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
 		const first = span(pose(450),pose(850));
-		const repeat = span(pose(duration+450),pose(duration+850));
+		// The quiet greeting waves twice and stops. A fresh focus
+		// replays the greeting, leaving no idle loop in the notebook.
+		const second = span(pose(1220),pose(1620));
+		const stopped = span(pose(duration+450),pose(duration+850));
 		const resting = span(pose(duration*.66),pose(duration*.95));
 		window.dispatchEvent(new Event("focus"));
 		const greeted = animations.every(a=>a.currentTime===0);
+		const repeat = span(pose(450),pose(850));
 		for (const a of animations) a.play();
-		return {moving:first>8, repeat:repeat>8, resting:resting<.1, greeted};
+		return {moving:first>8, second:second>8, repeat:repeat>8, resting:resting<.1, stopped:stopped<.1, greeted};
 	});
-	assert.deepEqual(greeting,{moving:true,repeat:true,resting:true,greeted:true});
+	assert.deepEqual(greeting,{moving:true,second:true,repeat:true,resting:true,stopped:true,greeted:true});
 	// A hidden command input must not consume panel shortcuts.
 	await page.setViewport({width:375,height:620});
 	await page.click(".voice-source-picker button");
@@ -261,6 +267,51 @@ try {
 	assert.equal(await page.evaluate(()=>document.activeElement.matches(".study-speech button")),true);
 	await page.keyboard.press("Tab");
 	assert.equal(await page.evaluate(()=>document.activeElement.matches("[aria-controls=study-commands]")),true);
+	await page.keyboard.press("4");
+	await visible(".study-quest .study-cue");
+	await page.focus(".study-quest .study-secondary");
+	await page.keyboard.press("Enter");
+	await visible(".motion-example");
+	assert.equal(await page.evaluate(()=>document.activeElement.matches(".motion-example button[aria-expanded=true]")),true);
+	await page.click(".study-motion .study-row button:nth-child(2)");
+	await visible(".motion-area");
+	assert.equal(await page.$(".study-motion .study-primary"),null);
+	assert.equal(await page.$eval(".motion-reading dd",el=>el.textContent),"60 m");
+	assert.equal(await page.evaluate(()=>window.readLedger().xp),0);
+	await snap("motion-example");
+	await page.focus(".motion-example button");
+	await page.keyboard.press("Enter");
+	await page.waitForSelector(".study-motion",{hidden:true});
+	assert.equal(await page.evaluate(()=>document.activeElement.matches(".study-quest button[aria-expanded=false]")),true);
+	await page.evaluate(()=>window.noCards=true);
+	await page.click('[aria-label="Study room home"]');
+	await visible(".study-activities");
+	await page.waitForFunction(()=>document.activeElement.matches('.study-activity[aria-keyshortcuts="4"]'));
+	assert.equal(await page.$(".study-altitude"),null);
+	await snap("empty-index");
+	async function checkBookmark(label,view) {
+		await visible(".study-trail:enabled");
+		assert.ok(await page.$eval(".study-trail",(node,label)=>node.textContent.includes(label),label));
+		await page.focus(".study-trail");
+		await page.keyboard.press("Enter");
+		await visible(view);
+		await page.click('[aria-label="Study room home"]');
+		await page.waitForFunction(()=>document.activeElement.matches(".study-trail:enabled"));
+		assert.equal(await page.evaluate(()=>window.readLedger().xp),0);
+	}
+	await checkBookmark("Weather balloon",".study-review");
+	await page.keyboard.press("1");
+	await visible(".lmap-empty");
+	await snap("empty-map");
+	await page.click('[aria-label="Study room home"]');
+	await visible(".study-activities");
+	await page.keyboard.press("2");
+	await visible(".study-quest .study-secondary");
+	await snap("empty-recall");
+	await page.evaluate(()=>window.noCards=false);
+	await page.click('[aria-label="Study room home"]');
+	await visible(".study-activities");
+	await checkBookmark("Review now",".study-review");
 	await page.keyboard.press("8");
 	await visible("#study-topic");
 	await page.focus("#study-topic");
@@ -268,6 +319,7 @@ try {
 	assert.equal(await page.$eval("#study-topic",el=>el.value),"1 + 7");
 	await page.click('[aria-label="Study room home"]');
 	await visible(".study-activities");
+	await page.waitForFunction(()=>document.activeElement.matches('.study-activity[aria-keyshortcuts="8"]'));
 	await page.keyboard.press("Escape");
 	await page.waitForFunction(()=>document.activeElement.matches(".study-launch button"));
 	await page.keyboard.press("Enter");
@@ -329,14 +381,24 @@ try {
 	await visible(".study-activities");
 	await measure("picker");
 	async function zoomCheck(name) {
-		for (const [width,height,px] of [[640,360,20],[320,568,24],[1024,768,32]]) {
+		for (const [width,height,px] of [[640,360,20],[320,568,24],[1024,768,32],[320,568,32]]) {
 			await page.setViewport({width,height});
+			await page.emulateMediaFeatures([{name:"prefers-reduced-motion",value:px===32?"reduce":"no-preference"}]);
 			await page.evaluate(px=>document.documentElement.style.fontSize=px+"px",px);
 			await settle();
 			const problems = await page.$eval(".study-panel",panel=>{
 				const errors = [];
 				const body = panel.querySelector(".study-body");
 				if (body.clientHeight<70) errors.push("No reading space");
+				const jumps = body.querySelector(".plab-tabs-row .plab-index");
+				if (jumps && !body.scrollTop && innerWidth===320 && jumps.getBoundingClientRect().bottom>body.getBoundingClientRect().bottom)
+					errors.push("Experiment shortcuts out of reach");
+				if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+					for (const animation of panel.getAnimations({subtree:true})) {
+						if (animation.playState==="running" && animation.effect.getTiming().iterations===Infinity)
+							errors.push(["unbounded animation",animation.animationName]);
+					}
+				}
 				const bounds = body.getBoundingClientRect();
 				if (body.scrollWidth > body.clientWidth + 1) errors.push(["Reading width",body.scrollWidth,body.clientWidth]);
 				for (const control of body.querySelectorAll("button, input, textarea, select, a[href]")) {
@@ -348,7 +410,7 @@ try {
 				}
 				// A button can pass a width check while wrapping “Spring” as
 				// “Sprin” + “g”. Check the actual text runs of the short labels.
-				for (const node of body.querySelectorAll(".lmap-hills button span, .plab-tab, .plab-transport-btns button span")) {
+				for (const node of body.querySelectorAll(".lmap-hills button span, .plab-tab, .plab-transport-btns button span, .teach-stamps li, .teach-bubble p")) {
 					for (const part of node.childNodes) {
 						if (part.nodeType!==Node.TEXT_NODE) continue;
 						for (const word of part.data.matchAll(/[a-zA-Z]+/g)) {
@@ -382,6 +444,7 @@ try {
 				await page.$eval(".study-body",node=>node.scrollTop=0);
 			}
 		}
+		await page.emulateMediaFeatures([{name:"prefers-reduced-motion",value:"no-preference"}]);
 		await page.evaluate(()=>document.documentElement.style.fontSize="");
 		await page.setViewport({width:1440,height:900});
 	}
@@ -392,7 +455,23 @@ try {
 		await visible(selector);
 		await measure(selector);
 		await zoomCheck("activity-"+(index+1)+"-zoom");
+		if (selector===".lmap-topic") {
+			await page.click(".lmap-hills button:nth-of-type(2)");
+			await visible(".lmap-pick button.study-secondary");
+			await page.click(".lmap-pick button.study-secondary");
+			await visible(".lmap-topic");
+		}
 		if (selector===".plab") {
+			await page.focus(".plab-index button");
+			await page.keyboard.press("Enter");
+			assert.equal(await page.evaluate(()=>document.activeElement.matches(".plab-challenge")),true);
+			await snap("lab-predict");
+			await page.click(".plab > .plab-index button");
+			assert.equal(await page.$eval(".plab > .plab-index button",el=>el.textContent),"Back to experiment");
+			assert.equal(await page.evaluate(()=>document.activeElement.matches(".plab-stage-card")),true);
+			await page.click(".plab-index button:nth-child(2)");
+			assert.equal(await page.evaluate(()=>document.activeElement.matches(".plab-params")),true);
+			await page.$eval(".study-body",node=>node.scrollTop=0);
 			await say("Set angle to 89.", "Set time to 5.");
 			await page.waitForFunction(()=>document.querySelector(".plab-apex-pin"));
 			await settle();
@@ -445,10 +524,51 @@ try {
 			}
 		}
 		if (selector===".motion-reading") {
+			await page.click(".study-motion .study-row button:nth-child(2)");
+			const points = await page.$eval(".study-motion > svg",svg=>[0,.5,1].map(f=>{
+				const {x,y} = new DOMPoint(79+241*f,90).matrixTransform(svg.getScreenCTM());
+				return {x,y};
+			}));
+			await page.mouse.move(points[0].x,points[0].y);
+			await page.mouse.down();
+			await page.mouse.move(points[1].x,points[1].y,{steps:4});
+			await page.mouse.up();
+			await page.waitForFunction(()=>document.querySelector(".motion-reading dd").textContent==="20 m");
+			assert.equal(await page.evaluate(()=>document.activeElement.matches('[aria-label="Graph time"]')),true);
+			assert.match(await page.$eval(".study-motion .study-cue",el=>el.textContent),/20 m of signed displacement/);
+			await snap("motion-drag");
+			await say("Double acceleration.");
+			await visible(".motion-difference");
+			assert.match(await page.$eval(".motion-difference",el=>el.textContent),/2 s · \+10 m\/s/);
+			await snap("motion-same-time");
+			await say("Double time.");
+			await page.waitForFunction(()=>document.querySelector("#motion-time").value==="0.25");
+			assert.match(await page.$eval(".motion-difference",el=>el.textContent),/2 s · 0 m\/s/);
+			await say("Clear comparison.");
+			await page.waitForSelector(".motion-difference",{hidden:true});
+			assert.equal(await page.$eval(".motion-clock strong",el=>el.textContent),"2 s","Clearing a comparison lost the selected instant");
+			await say("Double acceleration.");
+			await visible(".motion-difference");
+			await page.focus(".study-motion > button.study-secondary");
+			await page.keyboard.press("Enter");
+			await page.waitForSelector(".motion-difference",{hidden:true});
+			assert.equal(await page.evaluate(()=>document.activeElement.id),"motion-time","Clearing by keyboard must leave the time control usable");
+			assert.equal(await page.$eval(".motion-reading dd",el=>el.textContent),"20 m");
+			// Start the spoken check at a different instant. Otherwise its
+			// result already matches before the queued command has arrived.
+			await page.keyboard.press("Home");
+			await page.waitForFunction(()=>document.querySelector("#motion-time").value==="0");
+			await say("At two seconds.");
+			await page.waitForFunction(()=>document.querySelector("#motion-time").value==="0.5");
+			await page.keyboard.press("ArrowRight");
+			await page.waitForFunction(()=>document.querySelector("#motion-time").value==="0.502");
+			await page.keyboard.press("End");
+			await page.waitForFunction(()=>document.querySelector(".motion-reading dd").textContent==="60 m");
 			await say("Halve time.");
 			await visible(".motion-reading + .motion-reading");
 			assert.deepEqual(await page.$$eval(".motion-reading dd",nodes=>nodes.map(node=>node.textContent)),
 				["60 m","25 m/s","5 m/s²","20 m","15 m/s","5 m/s²"]);
+			assert.match(await page.$eval(".motion-difference",el=>el.textContent),/shorter run has ended/);
 			await snap("motion-comparison");
 		}
 		await say("What can I say?");
@@ -573,19 +693,43 @@ try {
 		await say(line); await settle();
 	}
 	await visible(".study-motion > svg");
-	for (const [width,height,zoom] of [[320,568,24],[1440,900,16]]) {
+	for (const [width,height,zoom] of [[320,568,24],[320,568,32],[1440,900,16]]) {
 		await page.setViewport({width,height});
 		await page.evaluate(zoom=>document.documentElement.style.fontSize=zoom+"px",zoom);
 		await settle();
-		assert.ok(await page.$eval(".study-motion > svg",svg=>{
+		const ticks = await page.$eval(".study-motion > svg",svg=>{
 			const labels = [...svg.querySelectorAll("text")];
-			return labels.some(node=>node.textContent.startsWith("-")) && labels.every(node=>{
+			const view = svg.viewBox.baseVal;
+			const valid = labels.some(node=>node.textContent.startsWith("-")) && labels.every((node,i)=>{
 				const box=node.getBBox();
-				return box.x>=0 && box.x+box.width<=svg.viewBox.baseVal.width;
+				return box.x>=0 && box.x+box.width<=view.width && box.y>=0 && box.y+box.height<=view.height &&
+					labels.slice(i+1).every(other=>{
+						const next = other.getBBox();
+						return box.x+box.width<=next.x || next.x+next.width<=box.x ||
+							box.y+box.height<=next.y || next.y+next.height<=box.y;
+					});
 			});
-		}),"all tick labels including signs and units must fit the graph");
-		await snap("signed-displacement-"+width);
+			return valid ? [] : labels.map(node=>{
+				const {x,y,width,height}=node.getBBox();
+				return [node.textContent,x,y,width,height];
+			});
+		});
+		assert.deepEqual(ticks,[],"all tick labels including signs and units must fit the graph "+JSON.stringify(ticks));
+		await snap("signed-displacement-"+width+"-"+zoom);
 	}
+	await say("Back to lesson.");
+	await page.waitForSelector(".study-panel",{hidden:true});
+	await page.click(".voice-clear");
+	await settle();
+	for (const line of ["Initial velocity is 10 meters per second.","Final velocity is -10 meters per second.","Time is 5 seconds.","Graph my motion."]) {
+		await say(line); await settle();
+	}
+	await visible(".study-motion > button.study-secondary");
+	await page.click(".study-motion > button.study-secondary");
+	assert.deepEqual(await page.$$eval(".motion-reading dd",nodes=>nodes.map(n=>n.textContent)),["12.5 m","0 m/s","-4 m/s²"]);
+	await say("Show velocity.","At five seconds.");
+	await page.waitForFunction(()=>document.querySelector(".study-motion .study-cue")?.textContent.includes("0 m of signed displacement"));
+	await snap("motion-reversal");
 	assert.deepEqual(errors,[]);
 	console.log("All eight activities and font checks passed in both themes at "+sizes.length+" sizes. Keyboard capture, controls and mic access at 20/24/32px, loading failures and draft isolation passed. Offline quest 2/3, worked diagrams, one retry, 25 XP, 8h schedule, reopen and early practice passed.");
 } finally {

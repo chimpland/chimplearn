@@ -1,4 +1,5 @@
 "use client";
+import { PreferenceLinks } from "../voice-preferences";
 /**
  * The Appearance + Graph sections (thin settings wave).
  *
@@ -343,6 +344,7 @@ export function AppearanceSection({
 
 	return (
 		<>
+			<PreferenceLinks page="appearance"/>
 			<ThemeCards
 				themes={themes}
 				active={activeTheme}
@@ -393,33 +395,19 @@ export function AppearanceSection({
 				testid="row-font"
 			>
 				<span ref={fontMenuOpen ? menuAnchorRef : undefined} className="relative flex items-center gap-2">
-					{/* The shared Agent/Appearance collapsed-menu trigger.
-					    The tooltip rides the CLOSED button ONLY
-					    (owner ruling 2026-09-26: never while
-					    the dropdown is out — it popped over the open
-					    menu when the wrap covered the whole anchor
-					    span). */}
-					{(() => {
-						const triggerButton = (
-							<SettingsMenuTrigger
-								value={appearance?.fontFamily || defaultFont}
-								aria-label="Reading font"
-								aria-expanded={fontMenuOpen}
-								data-testid="font-trigger"
-								onClick={openFontMenu}
-								className="min-w-20"
-							/>
-						);
-						return fontMenuOpen ? (
-							triggerButton
-						) : (
-							<Hint label="Choose from your installed fonts" side="left">
-								{triggerButton}
-							</Hint>
-						);
-					})()}
+					{/* Keep the same focus target while suppressing the closed-button hint. */}
+					<Hint label="Choose from your installed fonts" side="left" hidden={fontMenuOpen}>
+						<SettingsMenuTrigger
+							value={appearance?.fontFamily || defaultFont}
+							aria-label="Reading font"
+							aria-expanded={fontMenuOpen}
+							data-testid="font-trigger"
+							onClick={openFontMenu}
+							className="min-w-20"
+						/>
+					</Hint>
 					{fontMenuOpen && (
-						<MenuShell
+						<MenuShell restorePicker="trigger" fitViewport
 							preferredSide="down"
 							anchorTestid="font-trigger"
 							testid="font-menu"

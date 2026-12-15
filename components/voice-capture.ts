@@ -10,7 +10,6 @@ export interface VoiceTarget {
 
 export type SpeechResult = { type: "ready" | "end" } | { type: "partial" | "final"; text: string } | { type: "error"; message: string };
 export interface MacSpeech {
-	tutorial?: (action: "pending" | "seen") => Promise<boolean>;
 	cancelPage?: () => Promise<boolean>;
 	readPage?: (bytes: Uint8Array) => Promise<{lines:string[]; confidence:number; lineConfidence?:number[]} | {error:string}>;
 	studyProgress?: (update?: unknown) => Promise<unknown>;

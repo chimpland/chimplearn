@@ -855,3 +855,12 @@
 	.study-review-pill,.study-review-recap-meta { white-space:normal; max-width:100%; }
 	.study-review-feedback-head { flex-wrap:wrap; }
 }
+
+@container study (max-width:15rem) {
+	.study-review { padding:0; }
+	.study-review-card { padding:.55rem; }
+	.study-review-option { padding-inline:.25rem; }
+	.study-flight > div { padding:.55rem; background:light-dark(#fff0d3db,#243047e8); }
+	.study-flight > .study-illustration { top:.4rem; right:.35rem; height:1.8rem; width:1.4rem; z-index:1; }
+	.study-flight h3 { font-size:1.08rem; padding-right:1.5rem; }
+}

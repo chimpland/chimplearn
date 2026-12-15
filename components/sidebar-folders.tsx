@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useEffect, useState, type DragEvent, type KeyboardEvent, type SyntheticEvent } from "react";
 import { ChevronRightIcon, FolderIcon, FolderOpenIcon } from "lucide-react";
 import { canMoveFolder, type OrganizationAction, type SourceFolder, type SourceOrganization } from "@/src/core";
 import { EditableSourceName, SOURCE_DRAG_TYPE, SourceDragRow } from "@/components/source-folder-tree";
@@ -104,10 +104,26 @@ export function useSidebarDrop(organization: SourceOrganization | undefined, cha
 	return { dropTarget, dropProps, containerProps };
 }
 
+/** The same anchored menu for pointer and keyboard. Handle the Mac case
+ * where Shift+F10 does not synthesize a browser contextmenu event. */
+export function sidebarMenu(open?: (event: SyntheticEvent<HTMLButtonElement>) => void) {
+	if (!open) return {};
+	return {
+		"aria-keyshortcuts": "Shift+F10",
+		onContextMenu: open,
+		onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+			if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+			event.preventDefault();
+			event.stopPropagation();
+			open(event);
+		},
+	};
+}
+
 export function SidebarFolderRow({ folder, depth, open, dropActive, renaming, onToggle, onContextMenu, onRename, onRenameDone, draggable, compact = false }: {
 	folder: SourceFolder; depth: number; open: boolean; dropActive: boolean; renaming: boolean; draggable: boolean; compact?: boolean;
 	onToggle: () => void;
-	onContextMenu: (event: ReactMouseEvent<HTMLButtonElement>) => void;
+	onContextMenu: (event: SyntheticEvent<HTMLButtonElement>) => void;
 	onRename: (name: string) => Promise<unknown>;
 	onRenameDone: () => void;
 }) {
@@ -124,14 +140,14 @@ export function SidebarFolderRow({ folder, depth, open, dropActive, renaming, on
 						onSave={async (name) => { if (name !== folder.name) await onRename(name); onRenameDone(); }} />
 				</div>
 			) : (
-				<button type="button" data-testid={`sidebar-folder-${folder.id}`} aria-expanded={open}
+				<button type="button" data-testid={`sidebar-folder-${folder.id}`} aria-expanded={open} title={folder.name}
 					aria-label={`${open ? "Collapse" : "Expand"} folder ${folder.name}`}
-					onClick={onToggle} onContextMenu={onContextMenu}
+					onClick={onToggle} {...sidebarMenu(onContextMenu)}
 					className={cn("flex w-full items-center gap-1 pr-3 text-left hover:bg-accent", compact ? SIDEBAR_COMPACT_ROW : "py-1.5")}
 					style={{ paddingLeft: sidebarFolderBox(depth).paddingLeft }}>
 					<ChevronRightIcon aria-hidden="true" className={cn("size-3.5 shrink-0 text-muted-foreground/70", open && "rotate-90")} />
 					<Icon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-					<span className={cn("min-w-0 flex-1 truncate", sidebarNameFont(compact))}>{folder.name}</span>
+					<span className={cn("cl-session-title min-w-0 flex-1 truncate", sidebarNameFont(compact))}>{folder.name}</span>
 				</button>
 			)}
 		</SourceDragRow>

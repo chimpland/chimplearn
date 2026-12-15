@@ -6,7 +6,7 @@ A voice-first physics notebook and tutor for Apple Silicon Macs. Chimplearn is a
 
 [Build for Mac](#build-chimplearn-for-mac) · [Voice and keyboard guide](docs/voice.md) · [Import a lesson](docs/lesson-import.md) · [Study room](docs/study-room.md) · [LearnHarness documentation](docs/README.md)
 
-Start with **The runaway banana**, a read-only sample lesson. It opens once per Mac profile and you can reopen it from **Sample lesson** on Home. All the thinking, answers, worked steps and tutor feedback are examples. Skip it with Escape at any time.
+Open **The runaway banana** in **Sessions** to explore a completed physics lesson. It’s already there on every profile. Follow Pip’s reasoning, unfold the tutor’s explanation and select a value to find its equation. The example works offline and stays out of your history and progress.
 
 ![The runaway banana lesson with a completed question, an incorrect prediction and handwritten pointers](docs/assets/chimplearn-sample.png)
 
@@ -17,7 +17,7 @@ Start with **The runaway banana**, a read-only sample lesson. It opens once per 
 - **Answer by voice.** “C” selects an option. “Submit C with 85 percent confidence” submits it. You can also work through multipart free-response problems and explain your reasoning.
 - **Revisit an idea.** Review past questions, teach Pip, compare motion graphs, run an experiment, or try the weather balloon quest. Desk Coach can read a page locally when you enable the camera.
 
-![Calculations and saved variables on the notebook page in dark mode](docs/assets/chimplearn-notebook.png)
+![Pip’s sample notebook in night mode, with the acceleration calculation beside the values it uses](docs/assets/chimplearn-notebook.png)
 
 ## Build Chimplearn for Mac
 
@@ -86,4 +86,4 @@ Keep credentials, learner files and private questions out of public reports. See
 
 ## License and credits
 
-Chimplearn is distributed under [AGPL-3.0-only](LICENSE). It builds on [LearnHarness](https://github.com/amosblomqvist/learnharness) by Amos Blomqvist and contributors, including the [Antigravity ACP contribution](https://github.com/amosblomqvist/learnharness/pull/1045). Chimpland’s modifications through December 14, 2026 include the Mac speech and page readers, notebook, Study room, teaching changes, visual design and sample lesson. The original copyright and license notices remain in the source.
+Chimplearn is distributed under [AGPL-3.0-only](LICENSE). It builds on [LearnHarness](https://github.com/amosblomqvist/learnharness) by Amos Blomqvist and contributors, including the [Antigravity ACP contribution](https://github.com/amosblomqvist/learnharness/pull/1045). Chimpland’s modifications through December 15, 2026 include the Mac speech and page readers, notebook, Study room, teaching changes, visual design and sample lesson. The original copyright and license notices remain in the source.

@@ -9,8 +9,18 @@ export async function verifyStudyServer(origin, dataDir) {
 	assert.equal(page.status, 200);
 	const home = await page.text();
 	assert.match(home, /<html[^>]+data-lh-theme="chimpland"/);
-	assert.match(home, /Sample lesson/);
-	assert.doesNotMatch(home, /The runaway banana|sample-pointer/);
+	assert.match(home, /data-testid="sample-session"/);
+	assert.match(home, /The runaway banana/);
+	assert.doesNotMatch(home, /sample-pointer|aria-label="Sample lesson"[^>]*role="dialog"/);
+	const sample = await fetch(origin + "/chat/sample/banana", {signal: AbortSignal.timeout(5000)});
+	assert.equal(sample.status, 200);
+	const example = await sample.text();
+	assert.match(example, /data-session-surface/);
+	assert.match(example, /sample-pointer/);
+	assert.match(example, /data-testid="answered-card"/);
+	assert.match(example, /class="voice-paper"/);
+	const { chats } = await (await fetch(origin + "/api/chats", {signal: AbortSignal.timeout(5000)})).json();
+	assert.ok(!chats.some(chat => chat.id === "sample/banana" || chat.title === "The runaway banana"));
 	for (const file of ["lexend-deca.woff2", "lexend-deca-latin-ext.woff2", "lexend-deca-vietnamese.woff2",
 		"reenie-beanie.ttf", "cmunrm.woff", "cmunbx.ttf"]) {
 		const font = await fetch(origin + "/fonts/" + file, { signal: AbortSignal.timeout(5000) });
@@ -18,7 +28,7 @@ export async function verifyStudyServer(origin, dataDir) {
 		assert.match(font.headers.get("content-type") ?? "", /^font\//, file);
 		assert.ok((await font.arrayBuffer()).byteLength > 10_000, file);
 	}
-	console.log("[smoke-study] Chimpland first paint, sample shortcut and all six local font files passed.");
+	console.log("[smoke-study] Chimpland first paint, built-in sample session, saved chat isolation and all six local font files passed.");
 	const id = "study_smoke";
 	const createdAt = "2026-01-05T00:00:00Z";
 	const path = join(dataDir, "chats", id + ".json");

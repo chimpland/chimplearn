@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
 import { RightPanelRegion, RightPanelRevealButton } from "./right-panel";
-import { CornerDownLeftIcon, DumbbellIcon, Network, AudioLines } from "lucide-react";
+import { CornerDownLeftIcon, Network, AudioLines } from "lucide-react";
 import { VoiceSetup } from "./voice-setup";
 import { VoiceField } from "./voice-field";
 import { VoiceSession, continueVoiceInto } from "./voice-session";
@@ -23,16 +23,16 @@ import { StatsBar } from "@/components/stats-bar";
 import { OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
 import { PathInput } from "@/components/path-input";
 import { AttachFilesButton } from "@/components/attach-files-button";
-import { SessionStarter } from "@/components/start-session";
+import { useTopicPickerReturn } from "./voice-navigation";
+import { LessonModeSwitch } from "./voice-landing";
+import { useOpeningDraft } from "./voice-draft";
 import type { TurnUsage } from "@/src/core";
 
-const TOP_ROW = "pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 px-3 py-2";
+const TOP_ROW = "voice-top-row pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 px-3 py-2";
 
 /**
- * Home — the knowledge graph is the main view, full-bleed edge to edge
- * (owner, graph-view round 1): the canvas owns the whole column, running
- * under the header and the new-session dock, both of which float over it
- * with no gradient scrims. Sessions live in the toggleable sidebar.
+ * The Mac voice desk and graph share one composer so typed text and
+ * selected nodes survive switching views.
  */
 export function Home({
 	initialConfigured,
@@ -53,13 +53,16 @@ export function Home({
 	const surfaceTarget = usePageSurfaceBoundary({ active: pathname === "/", viewKey: "/", bodyRef, frameRef, panelRef, panelView: ["home"] });
 	const chromeStyle = useSurfaceChromeStyle(surfaceTarget);
 	const [folderFilterSlot, setFolderFilterSlot] = useState<HTMLElement | null>(null);
-	const [topic, setTopic] = useState("");
 	const [desk, setDesk] = useVoiceDesk();
+	const {
+		text: topic, setText: setTopic, mode, setMode, picks: practiceProps, setPicks: setPracticeProps, starter, sent,
+	} = useOpeningDraft();
 	/* The topic MIRROR ("nothing gets lost" round, 2026-10-01 — same
 	 * mechanics as the chat composer, owner's consistency ruling): a
 	 * dictation flush lands via setState, invisible to a closure that
 	 * waited through `await finish()`. Kept current at every write. */
-	const topicRef = useRef("");
+	const topicRef = useRef(topic);
+	useEffect(() => { topicRef.current = topic; }, [topic]);
 	// First-run gate (model-slots wave, owner 2026-09-20): chats cannot
 	// start until the user has picked all three slots — no defaults for
 	// 33 providers. The dock shows the CTA while unconfigured; submitting
@@ -80,7 +83,6 @@ export function Home({
 	});
 	const [busy, setBusy] = useState(false);
 	const startingRef = useRef(false);
-	const starterRef = useRef(new SessionStarter());
 	const [startError, setStartError] = useState(false);
 	/* Run end focuses the topic input (owner, 2026-10-01): the hands are on
 	 * the keyboard from the stop. Falling edge only; this surface's only
@@ -111,9 +113,8 @@ export function Home({
 	 *  may carry proposition picks from the chain table (the chip above
 	 *  the composer opens the picker; the picks seed the opening prompt).
 	 *  Not enforcing any input format — the picks are a convenience. */
-	const [mode, setMode] = useState<"teach" | "practice">("teach");
-	const [practiceProps, setPracticeProps] = useState<{ id: string; name: string; statement: string }[]>([]);
 	const [chainSelectOpen, setChainSelectOpen] = useState(false);
+	const pickerTrigger = useTopicPickerReturn(chainSelectOpen, topicInputRef);
 	// The chain table is CONTROLLED off this id set (the lifted pick).
 	const pickedIds = useMemo(() => new Set(practiceProps.map((p) => p.id)), [practiceProps]);
 
@@ -164,11 +165,12 @@ export function Home({
 			// graph-context marker as message[0] (a separate custom message
 			// before the learner's first user message, propositions + the
 			// chains among them); the prompt stays the learner's own words.
-			const target = await starterRef.current.start({
+			const target = await starter.start({
 				title: t,
 				...(mode === "practice" ? { kind: "practice" } : {}),
 				...(practiceProps.length > 0 ? { graphContext: { propositions: practiceProps } } : {}),
 			}, fetch, JSON.stringify(catalog?.slots.strong));
+			sent(t);
 			if (continueVoice) continueVoiceInto(target);
 			router.push(target);
 		} catch {
@@ -178,36 +180,15 @@ export function Home({
 		}
 	};
 
-	const composerControls = <StatsBar
+	const composerControls = <StatsBar emptyModelLabel="Choose model"
 		dictationSlot={(!desk || dictation.active || dictation.error) ? <DictationBar dictation={dictation} /> : undefined}
 		turns={[] as TurnUsage[]}
-		leadingSlot={
-			<div className="flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="home-mode-switch">
-				{(["teach", "practice"] as const).map((m) => (
-					<button
-						key={m}
-						type="button"
-						data-testid={`home-mode-${m}`}
-						aria-pressed={mode === m}
-						onClick={() => setMode(m)}
-						className={
-							"flex items-center gap-1 rounded-sm px-2 py-0.5 text-[11px] uppercase tracking-wider transition-colors " +
-							(mode === m
-								? "bg-accent text-foreground"
-								: "text-muted-foreground hover:text-foreground")
-						}
-					>
-						{m === "practice" ? <DumbbellIcon aria-hidden="true" className="size-3" /> : null}
-						{m === "teach" ? "Teach" : "Practice"}
-					</button>
-				))}
-			</div>
-		}
+		leadingSlot={topic.trim() && !dictation.active ? <span className="cl-send-hint">Enter to start · Shift + Enter for a new line</span> : undefined}
 	/>;
 
 	return (
-		<div ref={frameRef} data-page-frame="" className="flex h-dvh min-w-0">
-			<div className="relative min-w-0 flex-1">
+		<div ref={frameRef} data-page-frame="" data-notebook-page={(desk || rendering) && !chainSelectOpen ? "" : undefined} className="flex h-dvh min-w-0">
+			<div className="relative min-w-0 flex-1" data-graph-workspace={!desk && rendering || undefined}>
 			{/* Window-drag strip (merged chrome, owner 2026-09-17): a dedicated
 			    mask element, deliberately FIRST in the DOM. Electron's app-region
 			    mask resolves by DOM order — a no-drag element subtracts only drag
@@ -232,6 +213,10 @@ export function Home({
 				{rendering ? (
 					<GraphView
 						folderFilterSlot={folderFilterSlot}
+						onReturn={() => {
+							setDesk(true);
+							requestAnimationFrame(()=>topicInputRef.current?.focus());
+						}}
 						chainSelectOpen={chainSelectOpen}
 						practiceSelection={pickedIds}
 						onPracticeSelectionChange={setPracticeProps}
@@ -251,29 +236,22 @@ export function Home({
 			    OVER the graph (no gradient: the graph runs clean under it to the
 			    bottom edge). Matches chat.tsx's DOCK geometry (max-w-[46rem]
 			    px-4) so nothing shifts when a session starts (owner). */}
-			<div className={desk ? "voice-home" : "voice-over-graph pointer-events-none absolute inset-x-0 bottom-0 pb-5"}>
+			<div data-dictating={dictation.active || undefined} className={desk ? "voice-home" : "voice-over-graph pointer-events-none absolute inset-x-0 bottom-0 pb-5"}>
 				<div className={desk ? "voice-home-scroll" : "contents"}>
 				<div className="pointer-events-auto mx-auto w-full max-w-[46rem] px-4">
-					{/* The pick bar (owner vision, 2026-10-04): the chain
-					    table's selection is PERSISTENT — picked
-					    propositions show here as a count + Clear in EITHER
-					    mode (it survives mode switches; only a practice
-					    send consumes it). Practice mode with nothing picked
-					    shows the pick HINT so the affordance is discoverable;
-					    teaching mode with nothing picked renders nothing. */}
-					<ComposerActions
-						picker={(practiceProps.length > 0 || mode === "practice") && (
-							<NodePickerControl
-								count={practiceProps.length}
-								onOpen={() => setChainSelectOpen(true)}
-								onClear={() => setPracticeProps([])}
-							/>
-						)}
-						setup={(!configured || zeroKeys) && <VoiceSetup catalog={catalog} configured={configured} zeroKeys={zeroKeys} open={() => setSetupOpen(true)} />}
-					/>
-					{startError && <p role="alert" className="mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
 					<VoiceSession recorder={dictation}>
 					<VoiceField kind="topic" value={topic} version={mode} canSubmit={!!topic.trim() && !busy}
+						modeSwitch={<LessonModeSwitch mode={mode} onChange={setMode} disabled={busy}/>}
+						topicActions={<>
+							<ComposerActions
+								picker={(practiceProps.length > 0 || mode === "practice") && (
+									<NodePickerControl triggerRef={pickerTrigger} count={practiceProps.length} onOpen={() => setChainSelectOpen(true)}
+										onClear={() => setPracticeProps([])} disabled={busy}/>
+								)}
+								setup={(!configured || zeroKeys) && <VoiceSetup catalog={catalog} configured={configured} zeroKeys={zeroKeys} open={() => setSetupOpen(true)} />}
+							/>
+							{startError && <p role="alert" className="mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
+						</>}
 						composerControls={composerControls}
 						onResume={busy ? undefined : path => router.push(path)}
 						onChange={value => { topicRef.current = value; setTopic(value); }}
@@ -334,14 +312,19 @@ export function Home({
 				</div>
 			</div>
 
-			{/* Match the header's geometry and paint order over the composer,
-			    without raising the trigger above native graph overlays. */}
-			{rendering && (
-				<div className={TOP_ROW}>
-					<SidebarToggleSpacer />
-					<div ref={setFolderFilterSlot} data-testid="graph-folder-filter-slot" className="pointer-events-auto empty:hidden" />
-				</div>
-			)}
+			{/* Share one row so the view switch and filter can't cover each other.
+			    Both belong to the page, below plugin surfaces and native chrome. */}
+			<div className={TOP_ROW}>
+				<SidebarToggleSpacer />
+				<button type="button" className="voice-view-toggle lh-no-drag pointer-events-auto shrink-0" disabled={chainSelectOpen}
+					aria-label={desk ? "Knowledge graph" : "Voice workspace"} onClick={() => setDesk(!desk)}>
+					{desk ? <Network size={15}/> : <AudioLines size={15}/>}
+					<span>{desk ? "Knowledge graph" : "Voice workspace"}</span>
+					<span aria-hidden="true">{desk ? "Graph" : "Workspace"}</span>
+					{!desk && <span aria-hidden="true" className="knowledge-back">Back</span>}
+				</button>
+				{rendering && <div ref={setFolderFilterSlot} data-testid="graph-folder-filter-slot" className="pointer-events-auto min-w-0 empty:hidden" />}
+			</div>
 			</div>
 			<SurfaceRegion target={surfaceTarget} />
 			</div>
@@ -353,12 +336,6 @@ export function Home({
 					<SidebarToggle />
 				</div>
 				<RightPanelRevealButton target={surfaceTarget} floating />
-				<button type="button" className="voice-view-toggle lh-no-drag pointer-events-auto" disabled={chainSelectOpen}
-					aria-label={desk ? "Knowledge graph" : "Voice workspace"} onClick={() => setDesk(!desk)}>
-					{desk ? <Network size={15}/> : <AudioLines size={15}/>}
-					<span>{desk ? "Knowledge graph" : "Voice workspace"}</span>
-					<span aria-hidden="true">{desk ? "Graph" : "Workspace"}</span>
-				</button>
 			</header>
 			</div>
 			<RightPanelRegion regionRef={panelRef} />

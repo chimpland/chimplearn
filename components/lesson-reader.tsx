@@ -1,6 +1,11 @@
 "use client";
 
-import { BookOpen, Maximize2 } from "lucide-react";
+import { BookOpen, ChevronDown, ListOrdered, Maximize2, MessageCircleQuestion } from "lucide-react";
+import { Button } from "./ui/button";
+import { createPortal } from "react-dom";
+import { LessonSkyline } from "./lesson-skyline";
+import { useLessonControls } from "./voice-navigation";
+import { WavingChimp } from "./waving-chimp";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { scrollSessionTarget, type SessionScrollContext } from "./session-navigation";
 
@@ -95,6 +100,8 @@ export function navigateSection(text: string, viewport: HTMLElement | null, cont
 // Keep a fixed transcript width chosen in Appearance. With no explicit
 // width, open in reading view. The override lasts only for this chat.
 export function useLessonReader(chatId: string, width: number | null, viewport: HTMLElement | null, context: ScrollContext) {
+	useLessonControls(viewport);
+	const [sectionSlot, setSectionSlot] = useState<HTMLSpanElement | null>(null);
 	const [override, setOverride] = useState<{ id: string; width: number | null; on: boolean }>();
 	const reading = override?.id === chatId && override.width === width ? override.on : width === null;
 	const anchor = useRef<{ node: HTMLElement; top: number } | null>(null);
@@ -119,23 +126,43 @@ export function useLessonReader(chatId: string, width: number | null, viewport: 
 		}
 	}, [reading, viewport]);
 	return {
-		reading, toggle: () => changeView(!reading),
+		reading, sectionSlot, setSectionSlot, toggle: () => changeView(!reading),
 		navigate: (text: string) => navigateSection(text, viewport, context, changeView),
 	};
 }
 
-export function ReadingSwitch({ reading, toggle }: { reading: boolean; toggle: () => void }) {
+export function SideQuestionLink({ source, history, onOpen }: {
+	source: string; history: boolean; onOpen: (anchor: HTMLButtonElement) => void;
+}) {
+	const label = history ? "Open side conversation" : "Ask a side question";
+	return <div className="mt-1 flex justify-end">
+		<Button type="button" variant="ghost" size="icon-xs" data-testid="side-conversation-button" data-side-segment-id={source}
+			data-has-history={history} aria-label={label} title={label}
+			className={history ? "border border-border/60 text-muted-foreground" : "text-muted-foreground hover:text-foreground"}
+			onClick={event => onOpen(event.currentTarget)}>
+			<MessageCircleQuestion aria-hidden className="size-3.5" fill="currentColor" fillOpacity={history ? .12 : 0}/>
+			<span className="cl-side-label">{history ? "Side conversation" : label}</span>
+		</Button>
+	</div>;
+}
+
+export function ReadingSwitch({ reading, toggle, setSectionSlot }: {
+	reading: boolean; toggle: () => void; setSectionSlot?: (slot: HTMLSpanElement | null) => void;
+}) {
 	const Icon = reading ? BookOpen : Maximize2;
-	return <button type="button" className="lh-no-drag lesson-reading-switch" onClick={toggle}
-		aria-pressed={reading} aria-label="Reading view" title={reading ? "Use transcript width" : "Use reading view"}>
-		<Icon size={17} aria-hidden/>
-	</button>;
+	return <div className="cl-reading-tools">
+		{setSectionSlot && <span ref={setSectionSlot} className="cl-section-slot"/>}
+		<button type="button" className="lh-no-drag lesson-reading-switch" onClick={toggle}
+			aria-pressed={reading} aria-label="Reading view" title={reading ? "Use transcript width" : "Use reading view"}>
+			<Icon size={17} aria-hidden/><span>{reading ? "Reading" : "Wide"}</span>
+		</button>
+	</div>;
 }
 
 // Use only real space beside the reading column. React owns the index,
 // while the transcript, search anchors and editable work remain untouched.
-export function LessonOutline({ viewport, context, bottom }: {
-	viewport: HTMLElement | null; context: ScrollContext; bottom: number;
+export function LessonOutline({ viewport, context, bottom, sectionSlot, reading }: {
+	viewport: HTMLElement | null; context: ScrollContext; bottom: number; sectionSlot: HTMLSpanElement | null; reading: boolean;
 }) {
 	const [sections, setSections] = useState<Section[]>([]);
 	const [active, setActive] = useState(-1);
@@ -145,18 +172,20 @@ export function LessonOutline({ viewport, context, bottom }: {
 		const column = viewport?.querySelector<HTMLElement>(".lh-transcript-column");
 		if (!viewport || !column || typeof ResizeObserver === "undefined") return;
 		const measure = () => {
-			const margin = (viewport.clientWidth - column.offsetWidth) / 2 - 28;
-			setWidth(margin < 166 || viewport.clientHeight - bottom < 190 ? 0 : Math.min(Math.floor(margin), 238));
+			const rem = parseFloat(getComputedStyle(viewport.ownerDocument.documentElement).fontSize);
+			const margin = (viewport.clientWidth - column.offsetWidth) / 2 - 1.75 * rem;
+			setWidth(!reading || margin < 10.4 * rem || viewport.clientHeight - bottom < 14 * rem
+				? 0 : Math.min(Math.floor(margin), 15 * rem));
 		};
 		measure();
 		const resize = new ResizeObserver(measure);
 		resize.observe(viewport);
 		resize.observe(column);
 		return () => resize.disconnect();
-	}, [viewport, bottom]);
+	}, [viewport, bottom, reading]);
 
 	useEffect(() => {
-		if (!width || !viewport) return;
+		if (!viewport) return;
 		let pending = 0;
 		const update = () => {
 			pending = 0;
@@ -179,9 +208,9 @@ export function LessonOutline({ viewport, context, bottom }: {
 		});
 		observer.observe(viewport, { childList: true, subtree: true, characterData: true });
 		return () => { observer.disconnect(); if (pending) cancelAnimationFrame(pending); };
-	}, [viewport, width]);
+	}, [viewport]);
 	useEffect(() => {
-		if (!width || !viewport || !sections.length) return;
+		if (!viewport || !sections.length) return;
 		const onScroll = () => setActive(currentIndex(viewport, sections));
 		viewport.addEventListener("scroll", onScroll, { passive: true });
 		viewport.addEventListener(sectionJump, onScroll);
@@ -189,7 +218,7 @@ export function LessonOutline({ viewport, context, bottom }: {
 			viewport.removeEventListener("scroll", onScroll);
 			viewport.removeEventListener(sectionJump, onScroll);
 		};
-	}, [viewport, sections, width]);
+	}, [viewport, sections]);
 	useEffect(() => {
 		const nav = list.current;
 		const target = nav?.querySelector<HTMLElement>('[aria-current="location"]');
@@ -197,9 +226,37 @@ export function LessonOutline({ viewport, context, bottom }: {
 		if (target.offsetTop < nav.scrollTop || target.offsetTop + target.offsetHeight > nav.scrollTop + nav.clientHeight) {
 			nav.scrollTop = target.offsetTop - nav.clientHeight / 3;
 		}
-	}, [active, sections]);
-	if (!viewport || !width || sections.length < 2) return null;
+	}, [active, sections, width]);
+	if (!viewport || sections.length < 2) return null;
+	// On a narrow page, use the same live index in the title bar. The
+	// transcript keeps every pixel and no overlay covers the answer dock.
+	if (!width) {
+		if (!sectionSlot) return null;
+		return createPortal(<label className="cl-sections lh-no-drag" title={sections[active]?.title ?? "Lesson sections"}>
+			<ListOrdered size={17} aria-hidden/><span>Sections</span><ChevronDown size={13} aria-hidden/>
+			<select aria-label="Lesson sections" value={active}
+				onKeyDown={event => {
+					if (event.key === "Tab" || event.key === "Escape" || event.metaKey || event.ctrlKey) return;
+					event.stopPropagation();
+					// The Mac native popup opens on an arrow. Give an already
+					// focused index a direct previous/next path, keeping Space for the list.
+					if (!event.altKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+						event.preventDefault();
+						const target = sections[active + (event.key === "ArrowDown" ? 1 : -1)];
+						if (target) jump(viewport, target, context);
+					}
+				}}
+				onChange={event => {
+					const target = sections[Number(event.target.value)];
+					if (target) jump(viewport, target, context);
+				}}>
+				{active < 0 && <option value="-1" disabled>Go to section</option>}
+				{sections.map((section, i) => <option key={i} value={i}>{i + 1}. {section.title}</option>)}
+			</select>
+		</label>, sectionSlot);
+	}
 	return <nav className="lesson-outline" aria-label="Lesson sections" style={{ width, bottom: bottom + 12 }} ref={list}>
+		<div className="cl-lesson-sketch" aria-hidden><LessonSkyline/><WavingChimp/></div>
 		<h2>In this lesson</h2>
 		{sections.map((section, i) =>
 			<button key={i} type="button" aria-current={active === i ? "location" : undefined}

@@ -791,7 +791,6 @@ async function main() {
 		});
 		const trusted = event => trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender))
 			&& trustedSender(event, new URL(url).origin, BrowserWindow);
-		require("./tutorial.cjs").registerTutorial({ ipcMain, trusted, directory: app.getPath("userData") });
 		const progress = require("./study-progress.cjs").studyProgress(app.getPath("userData"));
 		ipcMain.handle("lh:study:progress", (event, update) => trusted(event) ? progress(update) : null);
 		const closePage = require("./study-page.cjs").registerStudyPage({

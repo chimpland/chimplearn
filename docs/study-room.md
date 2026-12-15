@@ -8,6 +8,8 @@ Say **“what can I say?”** or **“show commands”** for examples in the cur
 
 Say **“back to study room”** to choose another activity. The numbers work on this list and stay the same even on an empty profile.
 
+The mountain bookmark starts your review with the first card that’s due. If nothing is due, it offers to plot motion from your notebook or start the offline weather balloon quest. Choose **Index** to return to the same place in the list.
+
 With the list focused, press **1–8** to open an activity. Tab and Shift+Tab move through the controls, including the microphone. Opening the room leaves a stopped mic off. Start it when you want to speak.
 
 | Number | Activity | Number | Activity |
@@ -28,6 +30,8 @@ Say **“back to lesson”** before submitting to your tutor. Opening the room c
 3. Try **“What if acceleration doubles?”** The dashed curve keeps the initial velocity and duration. It ends at 45 m/s and 100 m. “At two seconds” moves the time marker. You can also use the scrubber.
 4. “Show velocity” switches plots. “Insert graph result” adds the solid curve's reading to your notebook. “Insert comparison result” adds the dashed curve's reading instead. Each reading has its own time, capped at that run’s duration. “Clear comparison” removes the dashed curve. A correction such as “change time to two seconds” updates the original notebook and redraws the graph.
 5. “Back to lesson” closes the panel. Inserted text can be undone like any other draft edit.
+
+Drag across the plot or use the arrow keys on the time slider. Comparing runs or clearing a comparison keeps the time you chose, up to the end of the graph. The change in a reading appears while both runs are active. On the velocity plot, the shaded area gives signed displacement. **Go to reversal** appears when the original run changes direction. Without a complete set of values, **Explore these values** opens a separate example. The example cannot insert readings into your work.
 
 A graph needs a positive duration and two of initial velocity, final velocity and acceleration. Include units. If the three quantities disagree, check them before graphing. Displacement is relative to the starting point and can be negative.
 
@@ -56,7 +60,7 @@ With a card focused, press the letter or number of a choice. A single choice get
 
 In the weather balloon quest, read the short observation above each question. After a choice or reveal, a sketch shows how to reason through it. If you miss, the explanation addresses the option you picked. The recap separates first attempts from retries. Early practice earns no extra XP, even if you reveal and retry. The time beside each card counts down to its next check.
 
-In the lab, try changing a single parameter and predicting what will change. For the puck, compare the horizontal and vertical components at the peak. On a spring, look for the difference between the natural and damped periods. In Carts, compare the total momentum bar on either side of impact. Its scale stays fixed during that trial. The guide gives the jump command for each experiment. When a peak, equilibrium crossing or impact falls outside the run, the button offers Midpoint and you can say “jump to midpoint”. A saved lab reward belongs to the challenge. A miss on a later try earns zero.
+Use **Predictions** to jump to the question, **Controls** to change the setup and **Back to experiment** to see the apparatus again. In the lab, try changing a single parameter and predicting what will change. For the puck, compare the horizontal and vertical components at the peak. On a spring, look for the difference between the natural and damped periods. In Carts, compare the total momentum bar on either side of impact. Its scale stays fixed during that trial. The guide gives the jump command for each experiment. When a peak, equilibrium crossing or impact falls outside the run, the button offers Midpoint and you can say “jump to midpoint”. A saved lab reward belongs to the challenge. A miss on a later try earns zero.
 
 Review reads up to 250 completed assessments in the latest 40 lessons. It uses the saved display order and distinguishes missing confidence from a stated probability. Pending questions, dismissed checks, lesson dialogue and private reasoning stay out of the deck. A new installation can start with the offline quest.
 

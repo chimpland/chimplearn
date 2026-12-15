@@ -2,25 +2,27 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { OpeningDraftProvider } from "./voice-draft";
 import { StudyRoom } from "./study/studio";
+import { matchesSample, sampleSession, SampleSessionRow } from "./sample-session";
 import { usePathname, useRouter } from "next/navigation";
 import { MenuShell } from "@/components/menu-shell";
 import { DeleteFolderDialog, DeleteSessionDialog, folderDeleteCopy, type DeleteDialogCopy } from "@/components/delete-session-dialog";
 import type { ChatDeleteMode, ThemeMode } from "@/src/core";
-import { DumbbellIcon, FolderPlusIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
+import { DumbbellIcon, FolderPlusIcon, ListFilterIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon, XIcon } from "lucide-react";
 import { ActivitySection } from "@/components/activity-dock";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
 import Image from "next/image";
 import { BrailleSpinner } from "@/components/braille-spinner";
 import { KeyboardShortcuts } from "@/components/keyboard-shortcuts";
 import { SettingsDialogProvider, useSettingsDialog } from "@/components/settings/settings-dialog.tsx";
-import { Hint } from "@/components/ui/hint";
+import { Hint, hintText } from "@/components/ui/hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { buildSessionTree, flattenSessionTree, folderDeletionScope, placementOf, type FolderDeletionScope, type SessionTreeNode } from "@/src/core";
 import { useSourceDirectory } from "@/components/source-directory";
-import { NewFolderRow, SidebarFolderRow, SidebarFolderRule, SIDEBAR_COMPACT_ROW, sidebarNameFont, sidebarRail, sidebarRowBox, useOpenFolders, useSidebarDrop } from "@/components/sidebar-folders";
+import { NewFolderRow, SidebarFolderRow, SidebarFolderRule, SIDEBAR_COMPACT_ROW, sidebarNameFont, sidebarMenu, sidebarRail, sidebarRowBox, useOpenFolders, useSidebarDrop } from "@/components/sidebar-folders";
 import { useAppearance } from "@/components/settings/appearance";
 import { SourceDragRow } from "@/components/source-folder-tree";
 import { OverlayScrollArea } from "@/components/overlay-scroll";
@@ -252,7 +254,7 @@ export function SidebarToggleSpacer() {
 export function SidebarToggle() {
 	const { open, toggle } = useSidebar();
 	return (
-		<span className={cn(sidebarToggleFootprint(open), "lh-no-drag relative flex overflow-hidden")}>
+		<span inert={open} className={cn(sidebarToggleFootprint(open), "lh-no-drag relative flex overflow-hidden")}>
 			<Hint label="Open sidebar" action="toggle-sidebar">
 			<Button
 				variant="ghost"
@@ -350,15 +352,16 @@ export function SessionRow({
 	 *  visually distinct from the active session, which stays filled. */
 	kbdSelected?: boolean;
 	/** Right-click opens the context menu (wave 6: Rename / Delete). */
-	onContextMenu?: (e: React.MouseEvent<HTMLButtonElement>) => void;
+	onContextMenu?: (e: React.SyntheticEvent<HTMLButtonElement>) => void;
 }) {
 	return (
 		<button
 			type="button"
 			onClick={onOpen}
-			onContextMenu={onContextMenu}
+			{...sidebarMenu(onContextMenu)}
 			data-testid={kbdSelected ? "session-row-kbd" : "session-row"}
 			data-session-id={chat.id}
+			title={chat.title.trim() || "Untitled lesson"}
 			aria-current={active ? "page" : undefined}
 			className={cn(
 				"relative flex w-full items-center gap-2 pr-3 text-left hover:bg-accent",
@@ -370,7 +373,7 @@ export function SessionRow({
 		>
 			<SessionStatus busy={chat.busy || chat.compacting} />
 			<span className="min-w-0 flex-1">
-				<span className={cn("block truncate", sidebarNameFont(compact))}>{chat.title}</span>
+				<span className={cn("cl-session-title block truncate", sidebarNameFont(compact))}>{chat.title.trim() || "Untitled lesson"}</span>
 				{!compact && <span className="block text-xs text-muted-foreground">{sessionMeta(chat)}</span>}
 			</span>
 			{/* The dumbbell rides the FAR RIGHT (owner round 6, 2026-10-05) —
@@ -460,12 +463,14 @@ function SessionsSidebar() {
 	const [query, setQuery] = useState("");
 	const [kindFilter, setKindFilter] = useState<SessionKindFilter>("all");
 	useEffect(() => {
-		const stored = window.localStorage.getItem(KIND_FILTER_KEY);
-		if (stored === "teach" || stored === "all" || stored === "practice") setKindFilter(stored);
+		try {
+			const stored = window.localStorage.getItem(KIND_FILTER_KEY);
+			if (stored === "teach" || stored === "all" || stored === "practice") setKindFilter(stored);
+		} catch { /* A private window can still use the in-memory filter. */ }
 	}, []);
 	const setFilter = useCallback((f: SessionKindFilter) => {
 		setKindFilter(f);
-		window.localStorage.setItem(KIND_FILTER_KEY, f);
+		try { window.localStorage.setItem(KIND_FILTER_KEY, f); } catch { /* memory only */ }
 	}, []);
 	const pathname = usePathname();
 	const router = useRouter();
@@ -514,7 +519,11 @@ function SessionsSidebar() {
 	}, [chats, kindFilter, organization, query]);
 	const rows = useMemo(() => tree && flattenSessionTree(tree, isFolderOpen), [tree, isFolderOpen]);
 	// The keyboard walk follows the visible session rows in tree order.
-	const shown = useMemo(() => rows?.flatMap((r) => r.type === "session" ? [r.session] : []) ?? null, [rows]);
+	const showSample = matchesSample(query, kindFilter);
+	const shown = useMemo(() => {
+		const saved = rows?.flatMap((r) => r.type === "session" ? [r.session] : []) ?? [];
+		return showSample ? [...saved, sampleSession] : saved;
+	}, [rows, showSample]);
 
 	const [listFailed, setListFailed] = useState(false);
 	const refreshInFlightRef = useRef(false);
@@ -639,7 +648,7 @@ function SessionsSidebar() {
 	const [renamingId, setRenamingId] = useState<string | null>(null);
 	const [deleting, setDeleting] = useState<ChatListItem | null>(null);
 
-	const openContext = (e: React.MouseEvent<HTMLButtonElement>, chat: ChatListItem) => {
+	const openContext = (e: React.SyntheticEvent<HTMLButtonElement>, chat: ChatListItem) => {
 		e.preventDefault(); // suppress the native menu
 		ctxAnchorRef.current = e.currentTarget;
 		setCtxFolderId(null);
@@ -719,7 +728,7 @@ function SessionsSidebar() {
 	}, [open, searchRequested, interactions]);
 
 	// Keep the kbd-selected row in view.
-	const kbdId = kbdIndex === null ? null : shown?.[kbdIndex]?.id ?? null;
+	const kbdId = kbdIndex === null ? null : shown[kbdIndex]?.id ?? null;
 	useEffect(() => {
 		if (kbdId === null) return;
 		listRef.current?.querySelector(`[data-session-id="${CSS.escape(kbdId)}"]`)?.scrollIntoView({ block: "nearest" });
@@ -740,7 +749,7 @@ function SessionsSidebar() {
 	const [ctxFolderId, setCtxFolderId] = useState<string | null>(null);
 	const [deletingFolder, setDeletingFolder] = useState<{ id: string; name: string; copy: DeleteDialogCopy; scope: FolderDeletionScope } | null>(null);
 	const folderAnchorRef = useRef<HTMLElement | null>(null);
-	const openFolderContext = (e: React.MouseEvent<HTMLButtonElement>, id: string) => {
+	const openFolderContext = (e: React.SyntheticEvent<HTMLButtonElement>, id: string) => {
 		e.preventDefault();
 		folderAnchorRef.current = e.currentTarget;
 		setCtxChatId(null);
@@ -835,14 +844,13 @@ function SessionsSidebar() {
 		const folder = node.folder;
 		const folderOpen = isFolderOpen(folder.id);
 		const creatingHere = creatingFolder?.parentId === folder.id;
-		const contentsShown = folderOpen && (node.children.length > 0 || creatingHere);
 		return (
 			<div key={folder.id} data-testid={`sidebar-folder-branch-${folder.id}`} className="relative" {...folderDrop.dropProps(folder.id)}>
 				{/* Adjacent folders share one rule. Expanded folders use the
 				    same outer rules, with no line under the folder heading. */}
 				{nodes[index - 1]?.type !== "folder" && <SidebarFolderRule depth={depth} edge="top" />}
 				{/* Keep the guide joined to the bottom rule below the last item. */}
-				{contentsShown && (
+				{folderOpen && (
 					<div aria-hidden="true" data-testid={`sidebar-folder-thread-${folder.id}`} className="pointer-events-none absolute top-[23px] bottom-0 w-px bg-border/50"
 						style={{ left: sidebarRail(depth) }} />
 				)}
@@ -863,11 +871,21 @@ function SessionsSidebar() {
 					<NewFolderRow depth={depth + 1} compact={compactSessionList} onDone={() => setCreatingFolder(null)}
 						onCreate={(name) => changeFolders({ action: "create-folder", name, parentId: folder.id })} />
 				)}
+				{folderOpen && !creatingHere && !node.children.length && <p className="cl-empty-folder"
+					style={{ marginLeft: sidebarRowBox(depth + 1).marginLeft }}>Drag a session here.</p>}
 				{folderOpen && renderTree(node.children, depth + 1)}
 				<SidebarFolderRule depth={depth} edge="bottom" />
 			</div>
 		);
 	});
+
+	// Focusing the drawer's first control should not put a tooltip over
+	// the actions below it. A native title still gives the shortcut on hover.
+	const closeControl = <Button variant="ghost" size="icon" aria-label="Close sidebar"
+		title={drawer ? hintText("Close sidebar", "toggle-sidebar") : undefined}
+		ref={closeButton} onClick={toggle} className="lh-no-drag">
+		<PanelLeftCloseIcon className="size-4" />
+	</Button>;
 
 	return (
 		<aside
@@ -912,18 +930,7 @@ function SessionsSidebar() {
 							<span className="cl-brand-name" aria-hidden="true">chimplearn</span>
 						</Link>
 					</Hint>
-					<Hint label="Close sidebar" action="toggle-sidebar">
-						<Button
-							variant="ghost"
-							size="icon"
-							aria-label="Close sidebar"
-							ref={closeButton}
-							onClick={toggle}
-							className="lh-no-drag"
-						>
-							<PanelLeftCloseIcon className="size-4" />
-						</Button>
-					</Hint>
+					{drawer ? closeControl : <Hint label="Close sidebar" action="toggle-sidebar">{closeControl}</Hint>}
 				</div>
 
 				{/* Core doors always lead explicit plugin sidebar placements. */}
@@ -931,34 +938,63 @@ function SessionsSidebar() {
 					<button
 						type="button"
 						data-testid="new-session"
-						title="Teaching"
+						title="New teaching session"
 						onClick={() => void newSession()}
 						className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 					>
 						<PlusIcon className="size-3 shrink-0" />
-						<span className="min-w-0 truncate">Teaching</span>
-						<span className="sr-only">create a new teaching session</span>
+						<span className="min-w-0 truncate">New lesson</span>
+						<span className="sr-only"> · Teaching</span>
 					</button>
 					<button
 						type="button"
 						data-testid="new-session-practice"
-						title="Practice"
+						title="New practice session"
 						onClick={() => { if (drawer) toggle(); router.push("/chat/new?mode=practice"); }}
 						className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 					>
-						<DumbbellIcon className="size-3 shrink-0" />
-						<span className="min-w-0 truncate">Practice</span>
-						<span className="sr-only">create a new practice session</span>
+						<PlusIcon className="size-3 shrink-0" />
+						<span className="min-w-0 truncate">New practice</span>
 					</button>
 				</PluginSidebarActions>
 
-				<div className="mx-3 mb-2 flex items-center gap-2">
-					<span className="text-xs uppercase tracking-widest text-muted-foreground/70">Sessions</span>
+				<div className="cl-session-index mx-3 mb-2 flex items-center gap-2">
+					<h2 className="text-xs uppercase tracking-widest text-muted-foreground/70">Sessions</h2>
+					<label className="cl-kind-filter">
+						<ListFilterIcon size={14} aria-hidden/>
+						<select aria-label="Filter sessions" data-testid="session-kind-filter" value={kindFilter}
+							onChange={event => {
+								setKbdIndex(null);
+								setFilter(event.currentTarget.value as SessionKindFilter);
+							}}>
+							<option value="all">All</option>
+							<option value="teach">Teaching</option>
+							<option value="practice">Practice</option>
+						</select>
+					</label>
+					{organization && (
+						<Hint label="Add folder" side="bottom">
+							<button
+								type="button"
+								aria-label="Add folder"
+								data-testid="sidebar-add-folder"
+								onClick={() => {
+									setQuery("");
+									setKbdIndex(null);
+									setCreatingFolder({ parentId: null });
+								}}
+								className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+							>
+								<FolderPlusIcon className="size-3.5" />
+							</button>
+						</Hint>
+					)}
 					<Hint label="Search sessions" action="sessions-search" side="bottom">
-					<span className="relative flex-1">
+					<span className="cl-search relative min-w-0 flex-1">
 						<Input
 							ref={searchRef}
 							data-testid="session-search"
+							onBlur={() => setKbdIndex(null)}
 							value={query}
 							onChange={(e) => {
 								setQuery(e.target.value);
@@ -986,7 +1022,7 @@ function SessionsSidebar() {
 								}
 								// Modified keys belong to the surface (⇧↵ etc.).
 								if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-								const n = shown?.length ?? 0;
+								const n = shown.length;
 								if (n === 0) return;
 								if (e.key === "ArrowDown" || e.key === "ArrowUp") {
 									// The rows move, not the caret.
@@ -998,7 +1034,7 @@ function SessionsSidebar() {
 									return;
 								}
 								if (e.key === "Enter") {
-									const target = shown![kbdIndex !== null && kbdIndex < n ? kbdIndex : 0];
+									const target = shown[kbdIndex !== null && kbdIndex < n ? kbdIndex : 0];
 									if (!target) return;
 									e.preventDefault();
 									if (drawer) toggle();
@@ -1009,53 +1045,19 @@ function SessionsSidebar() {
 							}}
 							placeholder="Search…"
 							aria-label="Search sessions"
-							className="h-6 rounded-sm border-border bg-background pl-6 text-xs placeholder:text-muted-foreground/60"
+							className="h-6 rounded-sm border-border bg-background pl-6 pr-6 text-xs placeholder:text-muted-foreground/60"
 						/>
 						<SearchIcon className="pointer-events-none absolute left-1.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground/70" />
+						{query && <button type="button" aria-label="Clear session search"
+							className="absolute inset-y-0 right-0 grid w-6 place-items-center rounded text-muted-foreground hover:text-foreground"
+							onClick={() => {
+								setQuery("");
+								setKbdIndex(null);
+								searchRef.current?.focus();
+							}}><XIcon className="size-3.5" aria-hidden/></button>}
 					</span>
 					</Hint>
-					{organization && (
-						<Hint label="Add folder" side="bottom">
-							<button
-								type="button"
-								aria-label="Add folder"
-								data-testid="sidebar-add-folder"
-								onClick={() => setCreatingFolder({ parentId: null })}
-								className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-							>
-								<FolderPlusIcon className="size-3.5" />
-							</button>
-						</Hint>
-					)}
-				</div>
-
-				{/* The three-way filter, HEADING THE LIST (owner round 8b,
-				    2026-10-05 — moved below the search): it scopes what the
-				    list shows, so it sits directly above it as a caption row;
-				    search stays the top muscle-memory target. Order: Teaching /
-				    Practice / All — the real modes first, "All" as the escape
-				    hatch on the right, mirroring the create-buttons above.
-				    Persisted client-side. */}
-				<div data-testid="session-kind-filter-band" className="pb-2">
-				<div className="mx-3 flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="session-kind-filter">
-					{(["teach", "practice", "all"] as const).map((f) => (
-						<button
-							key={f}
-							type="button"
-							data-testid={`kind-filter-${f}`}
-								aria-pressed={kindFilter === f}
-							onClick={() => setFilter(f)}
-							className={cn(
-								"flex-1 rounded-sm px-2 py-1 text-[11px] uppercase tracking-wider transition-colors",
-								kindFilter === f
-									? "bg-accent text-foreground"
-									: "text-muted-foreground hover:text-foreground",
-							)}
-						>
-							{f === "teach" ? "Teaching" : f === "all" ? "All" : "Practice"}
-						</button>
-					))}
-				</div>
+					<span className="sr-only" role="status">{kbdIndex !== null ? shown[kbdIndex]?.title : ""}</span>
 				</div>
 
 				{folderFailure && (
@@ -1068,7 +1070,7 @@ function SessionsSidebar() {
 				{/* The bar overlays the rows (owner polish round): rules and
 				    highlights run to the edge; it shows while scrolling/hovering. */}
 				<OverlayScrollArea scrollRef={listRef} data-testid="session-list" className="flex flex-col" {...folderDrop.containerProps}>
-					{(creatingFolder?.parentId === null || (rows !== null && rows.length > 0)) && (
+					{(showSample || creatingFolder?.parentId === null || (rows !== null && rows.length > 0)) && (
 						// isolate: the folder rules sit at z-10 above the rows; keep that
 						// inside this list so they don't paint over a floating side question
 						// dragged over the sidebar.
@@ -1078,6 +1080,13 @@ function SessionsSidebar() {
 									onCreate={(name) => changeFolders({ action: "create-folder", name, parentId: null })} />
 							)}
 							{renderTree(tree ?? [], 0)}
+							{showSample && <SampleSessionRow compact={compactSessionList}
+								active={pathname === `/chat/${sampleSession.id}`} selected={kbdId === sampleSession.id}
+								onOpen={() => {
+									setKbdIndex(null);
+									if (drawer) toggle();
+									router.push(`/chat/${sampleSession.id}`);
+								}}/>}
 						</div>
 					)}
 					{listFailed ? (
@@ -1087,11 +1096,18 @@ function SessionsSidebar() {
 						</div>
 					) : rows === null ? (
 						<div className="px-4 py-4 text-xs text-muted-foreground">Loading…</div>
-					) : rows.length === 0 && (
-						<div className="px-4 py-4 text-xs text-muted-foreground">
-							{query.trim() || kindFilter !== "all" ? "No sessions match." : "No sessions yet."}
+					) : !showSample && (searching ? rows.length === 0 : !chats?.some(chat => chat.kind === "practice")) && (
+						<div role="status" className="cl-session-empty">
+							{searching ? "No sessions match." : "No practice sessions yet."}
+							{searching ? <button type="button" onClick={() => {
+								setQuery("");
+								setKbdIndex(null);
+								searchRef.current?.focus();
+							}}>Clear search</button> : <button type="button" onClick={() => setFilter("all")}>Show all sessions</button>}
 						</div>
 					)}
+					{!listFailed && chats?.length === 0 && !searching && showSample && !creatingFolder &&
+						<p className="cl-session-empty">Your lessons will appear here after you send your first message.</p>}
 					{/* Empty space below the list: drop here to move out of all folders. */}
 					{organization && (
 						<div data-testid="sidebar-root-drop" aria-label="Move outside folders" data-drop-active={folderDrop.dropTarget === null}
@@ -1268,8 +1284,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 		<HostContentRootContext.Provider value={contentRoot}>
 			<InteractionLayersProvider><SettingsDialogProvider>
 				<StudyRoom path={pathname}>
-				<SessionsSidebar />
-				<FilePathDropZone className="relative isolate min-w-0 flex-1" onContentRoot={setContentRoot}>{children}</FilePathDropZone>
+				<OpeningDraftProvider>
+					<SessionsSidebar />
+					<FilePathDropZone className="relative isolate min-w-0 flex-1" onContentRoot={setContentRoot}>{children}</FilePathDropZone>
+				</OpeningDraftProvider>
 				{/* The single document-level keydown listener (keyboard wave A) —
 				    after the content in the tree, but it's window-level so order only
 				    matters for the events it dispatches, never for DOM priority. */}

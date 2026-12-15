@@ -23,6 +23,8 @@ export function DeskCoach({command,onInsert,queuedThrough}:Props) {
 	const [message,setMessage] = useState("");
 	const [round,setRound] = useState<Round|null>(null);
 	const paper = useRef<HTMLElement>(null);
+	const quizButton = useRef<HTMLButtonElement>(null);
+	const returning = useRef(false);
 	const lastCommand = useRef(0);
 	const {page,selected} = work;
 	const {lines,average} = page;
@@ -172,7 +174,15 @@ export function DeskCoach({command,onInsert,queuedThrough}:Props) {
 		if (focus !== undefined) paper.current?.querySelectorAll(".desk-line")[focus]?.scrollIntoView?.({block:"nearest"});
 	},[selected,draft]);
 
-	if (round) return <PageQuiz round={round} command={command} leave={()=>setRound(null)}/>;
+	useLayoutEffect(()=>{
+		if (round || !returning.current) return;
+		returning.current = false;
+		if (document.activeElement === document.body) quizButton.current?.focus();
+	},[round]);
+	if (round) return <PageQuiz round={round} command={command} leave={()=>{
+		returning.current = true;
+		setRound(null);
+	}}/>;
 	return <div className="study-desk">
 		{camera.state !== "off" && <div className="study-camera-live">
 			<span role="status">{live ? "● Camera on · " + (help.live ? "Live hints" : camera.paused ? "OCR paused" : "Local OCR") : "Opening camera…"}</span>
@@ -231,7 +241,7 @@ export function DeskCoach({command,onInsert,queuedThrough}:Props) {
 				</div>
 				<p className="desk-scope" role="status">{selected.length ? "Using lines " + selected.map(i=>i+1).join(", ") : "Using the whole page"}</p>
 				<div className="study-row">
-					<button type="button" className="study-primary" onClick={()=>quiz("local")}>Quiz me on this page</button>
+					<button ref={quizButton} type="button" className="study-primary" onClick={()=>quiz("local")}>Quiz me on this page</button>
 					{selected.length ? <button type="button" className="study-secondary" onClick={()=>insert("selected")}>Insert selected</button> :
 						<>
 							<button type="button" className="study-secondary" onClick={()=>insert("last line")}>Insert last line</button>

@@ -6,11 +6,10 @@ import { ArrowUpRight, AudioLines, Check, CircleHelp, Keyboard, Mic, PencilLine,
 import { formatVoiceWork, joinVoiceMath } from "@/src/core";
 import { PathText } from "./file-path-chip";
 import { StudyContext, StudyLauncher } from "./study/context";
-import { NotebookExample, useNotebookScroll, VoiceNotebook } from "./voice-notebook";
+import { EquationPreview, MotionLink, NotebookExample, VoiceNotebook } from "./voice-notebook";
 import { navigateAnswer, showPrompt } from "./answer-navigation";
-import { LessonSkyline } from "./lesson-skyline";
-import { WavingChimp } from "./waving-chimp";
-import { SampleLessonEntry } from "./sample-lesson";
+import { OpeningSheet } from "./voice-draft";
+import { LessonBookmarks, VoiceMasthead, type LessonMode } from "./voice-landing";
 import { lessonRequest, recentLessons } from "./voice-lessons";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
@@ -46,6 +45,9 @@ type Props = {
 	version?: string;
 	enabled?: boolean;
 	composerControls?: ReactNode;
+	draftMode?: LessonMode;
+	modeSwitch?: ReactNode;
+	topicActions?: ReactNode;
 	children: ReactNode | ((input: NativeInput) => ReactNode);
 };
 
@@ -91,27 +93,7 @@ export function useAnswerEdit() {
 	return { pending, waiting, change, controls, hint };
 }
 
-function VoiceMasthead() {
-	const arc = useId();
-	return <div className="cl-masthead">
-		<LessonSkyline/>
-		<div className="voice-eyebrow">
-			<WavingChimp/>
-			<span>Chimplearn</span>
-			<svg className="cl-wordmark" viewBox="0 0 600 150" aria-hidden="true">
-				<defs><path id={arc} d="M 30 125 Q 300 0 570 125"/></defs>
-				<text><textPath href={`#${arc}`} startOffset="50%" textAnchor="middle">chimplearn</textPath></text>
-			</svg>
-		</div>
-		<h1 className="font-title">
-			<svg className="cl-swoop" viewBox="0 0 91 49" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-				<path d="M 86 42 C 65 47 40 37 44 25 C 48 12 68 32 51 36 C 33 41 17 22 7 7 M 7 20 L 6 5 L 21 10"/>
-			</svg>
-			Think out loud.
-		</h1>
-	</div>;
-}
-type Sheet = {
+export type Sheet = {
 	lines: string[];
 	markdown: string;
 	work?: ReturnType<typeof formatVoiceWork>;
@@ -158,16 +140,6 @@ export function typedSheet(text: string): Sheet {
 	return { lines, work, markdown };
 }
 
-function EquationPreview({ sheet }: { sheet: Sheet }) {
-	const steps = sheet.work?.steps.filter(step => step.kind !== "text");
-	const preview = useNotebookScroll(sheet, { horizontal: false });
-	if (!steps?.length) return null;
-	return <div className="voice-preview" {...preview} aria-label="Equation preview">
-		{steps.map((step, i) => <div key={i}><PathText text={step.markdown}/>
-			{step.inferred && <small>Inferred · preview only</small>}{step.warning && <small>{step.warning}</small>}</div>)}
-	</div>;
-}
-
 export function VoiceField(props: Props) {
 	const voice = useContext(VoiceContext);
 	const session = props.enabled === false ? null : voice;
@@ -176,6 +148,8 @@ export function VoiceField(props: Props) {
 			{session ? "Your notebook" : props.fieldLabel}
 		</div>}
 		{session ? <VoiceEditor key={session.page} {...props} voice={session} /> : <>
+			{props.modeSwitch}
+			{props.topicActions}
 			{typeof props.children === "function"
 				? props.children({ value: props.value, onValueChange: props.onChange }) : props.children}
 			{props.composerControls}
@@ -183,7 +157,7 @@ export function VoiceField(props: Props) {
 	</>;
 }
 
-function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choiceLabels, value, onChange, onEditingChange, onSubmit, onSubmitChoice, onResume, onAction, canSubmit, version, composerControls, children }: Props & {
+function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choiceLabels, value, onChange, onEditingChange, onSubmit, onSubmitChoice, onResume, onAction, canSubmit, version, composerControls, draftMode, modeSwitch, topicActions, children }: Props & {
 	voice: NonNullable<React.ContextType<typeof VoiceContext>>;
 }) {
 	const study = useContext(StudyContext);
@@ -234,7 +208,12 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 		}).catch(() => { if (!controller.signal.aborted) setLessonStatus("failed"); });
 		return () => controller.abort();
 	}, [canResume, readAttempt]);
-	const [sheet, setSheet] = useState(() => manual(value));
+	// The parent submits Markdown. A return from the sample must restore
+	// the editable original and its preview, including unsent math.
+	const opening = useContext(OpeningSheet);
+	const sourceSheet = kind === "topic" ? opening : null;
+	const [sheet, setSheet] = useState(() =>
+		sourceSheet?.current?.markdown === value ? sourceSheet.current : manual(value));
 	useLayoutEffect(() => {
 		// Preview and toolbar appearance can shrink the editable area after
 		// the browser has already scrolled to a newly typed or pasted caret.
@@ -329,6 +308,7 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 		setSheet(next);
 		setNotice("");
 		setExpanded(open);
+		if (sourceSheet) sourceSheet.current = next;
 		onChange(next.markdown);
 	}
 
@@ -373,14 +353,14 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 		cancelModel();
 		disarm();
 		setLocation(undefined);
-		const next = manual(value);
+		const next = sourceSheet?.current?.markdown === value ? sourceSheet.current : manual(value);
 		current.current = next;
 		setSheet(next);
 		undo.current = [];
 		redo.current = [];
 		setNotice("");
 		if (!value) { setExpanded(false); setSource(false); }
-	}, [value]);
+	}, [value, sourceSheet]);
 	useLayoutEffect(() => {
 		disarm();
 		// The summary by Submit always reflects the current controls. Discard
@@ -848,6 +828,8 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 	const instant = kind === "answer" || kind === "choice" || kind === "practice";
 	const exampleId = useId();
 	const example = instant && !playing && !value && !partial && !request && !saved.length && !notice && !help && !editing;
+	const graphLink = study && study.view !== "motion" && sheet.work?.motion &&
+		<MotionLink motion={sheet.work.motion} onOpen={() => study.open("motion")}/>;
 	return <><div ref={root} className={"voice-field" + (topic ? " voice-topic" : "")} data-voice-field={kind}>
 		{study?.view && study.speechSlot && createPortal(
 			<button type="button" data-active={capturing} disabled={!capturing && (recorder.blocked || recorder.active)}
@@ -866,7 +848,7 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 				</span>
 			</button>, study.speechSlot)}
 		{landing && <div className="voice-intro">
-			<VoiceMasthead/>
+			<VoiceMasthead draft={draftMode}/>
 			<div className="voice-entry">
 				<button type="button" className="voice-launch" onClick={recorder.toggle} disabled={recorder.blocked}>
 					<Mic size={19}/> Start talking
@@ -876,7 +858,7 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 		</div>}
 		{instant && !visible && <button type="button" className="voice-start-answer"
 			disabled={recorder.blocked || recorder.active} title={micLabel} aria-label={micLabel}
-			onClick={() => { if (eligible()) recorder.toggle(); }}><Mic size={15}/>Dictate</button>}
+			onClick={() => { if (eligible()) recorder.toggle(); }}><Mic size={15} aria-hidden/><span>Dictate</span></button>}
 
 		{visible && <div className="voice-pad" data-testid="voice-pad">
 			<div className="voice-tools">
@@ -938,16 +920,14 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 			{source ? <><textarea className="voice-source" aria-label="Spoken lines" value={sheet.lines.join("\n")}
 				onKeyDown={event => { if (event.key === "Enter") event.stopPropagation(); }}
 				onChange={event => commit(makeVoiceSheet(event.target.value.split("\n")))} />
-				<EquationPreview sheet={sheet}/></>
+				<EquationPreview sheet={sheet} bookmarks={instant}/></>
 			: <VoiceNotebook work={sheet.work} modelLines={sheet.modelLines} value={value} location={location} partial={partial} onLocate={locate}
 				showExample={example}
 				onInclude={editing || playing || partial || paused.current ? undefined : () => receive("Include calculation")}
 				onEdit={editLine} valuesClosed={valuesClosed} onToggleValues={() => setValuesClosed(!valuesClosed)}
 				empty={study?.view === "motion" ? "Dictate your motion values here, one line at a time." : playing ? "Voice is controlling the study room." : kind === "choice" ? "Think out loud or say a letter to select it." : kind === "reading" ? "Think out loud, then say “show question”." : freeResponse ? "Say “part A” and work aloud. Say “new line” to start another step." : "Take your time. Say “new line” to start another step."} />}
 
-			{study && study.view !== "motion" && sheet.work?.motion && <button type="button" className="study-shortcut" onClick={()=>study.open("motion")}>
-				<AudioLines size={14}/> { "warning" in sheet.work.motion ? "Check motion units and values" : "Graph my motion" }
-			</button>}
+			{graphLink}
 			{!sheet.work?.variables.length && saved.length > 0 && <div className="voice-saved">
 				<button type="button" onClick={restore}>Use saved values</button>
 				{saved.map((row, index) => <PathText key={index} text={row}/>)}
@@ -978,16 +958,21 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 			</div>
 		</div>}
 
-		{landing && <div className="voice-source-picker">
-			{hasMac ? <label>Speech <select aria-label="Speech recognition" value={recorder.speechSource} disabled={recorder.active} onChange={e => recorder.setSpeechSource?.(e.target.value as "mac" | "deepgram")}>
-				<option value="mac">On this Mac</option><option value="deepgram">Deepgram · Cloud</option>
-			</select></label> : <span>Deepgram · Cloud speech</span>}
-			{!playing && <SampleLessonEntry/>}
-			<button type="button" onClick={() => { focusRequest.current = "command"; setKeyboard(true); }}><Keyboard size={14}/>Type a command</button>
+		{topic && <div className="cl-topic-tools">
+			{modeSwitch}
+			{landing && <div className="voice-source-picker">
+				{hasMac ? <label><span>Speech</span> <select aria-label="Speech recognition" value={recorder.speechSource} disabled={recorder.active} onChange={e => recorder.setSpeechSource?.(e.target.value as "mac" | "deepgram")}>
+					<option value="mac">On this Mac</option><option value="deepgram">Deepgram · Cloud</option>
+				</select></label> : <span>Deepgram · Cloud speech</span>}
+				<button type="button" aria-label="Type a command" title="Type a command" onClick={() => { focusRequest.current = "command"; setKeyboard(true); }}>
+					<Keyboard size={16} aria-hidden/><span>Type a command</span>
+				</button>
+			</div>}
 		</div>}
+		{topicActions}
 		{recorder.error && <p className="voice-error" role="alert">{recorder.error}</p>}
 		<div hidden={!showNative} className="voice-native">
-			{typeof children === "function" && !visible && <EquationPreview sheet={sheet}/>}
+			{typeof children === "function" && !visible && <EquationPreview sheet={sheet} bookmarks={instant}/>}
 			{typeof children === "function" ? children({
 				value: sheet.markdown === value ? sheet.lines.join("\n") : value, onValueChange: typeNative,
 				...(instant && {
@@ -999,6 +984,7 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 			{example && !visible && <NotebookExample id={exampleId}/>}
 			{typeof children === "function" && !visible && (value || undo.current.length > 0 || redo.current.length > 0) &&
 				<div className="voice-native-actions">
+					{instant && graphLink}
 					{undo.current.length > 0 && <button type="button" onClick={() => receive("undo", "history")}>Undo</button>}
 					{redo.current.length > 0 && <button type="button" onClick={() => receive("redo", "history")}>Redo</button>}
 					{value && <button type="button" onClick={clearWork}>Clear</button>}
@@ -1006,22 +992,8 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 		</div>
 	</div>
 	{composerControls}
-	{landing && onResume && !value.trim() && lessonStatus === "failed" && <div className="voice-recent" role="status">
-		<button type="button" data-testid="retry-recent" onClick={()=>setReadAttempt(n=>n+1)}>
-			<span className="voice-lesson-name">Couldn’t load recent lessons</span><span>Retry</span>
-		</button>
-	</div>}
-	{landing && onResume && !value.trim() && lessons.length > 0 && <nav className="voice-recent" aria-label="Recent lessons">
-		<h2>Recent lessons</h2>
-		{lessons.slice(0, 3).map(({ id, title, updatedAt }, i) =>
-			<button type="button" key={id} title={title} onClick={() => resumeLesson(id)}>
-				<span className="voice-lesson-number">{i + 1}</span>
-				<span className="voice-lesson-name">{title.trim() || "Untitled lesson"}</span>
-				{Number.isFinite(Date.parse(updatedAt)) && <time dateTime={updatedAt}>
-					{new Date(updatedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
-				</time>}
-				<ArrowUpRight size={16} aria-hidden/>
-			</button>)}
-	</nav>}
+	{landing && !draftMode && onResume && !value.trim() && <LessonBookmarks
+		lessons={lessons} status={lessonStatus} onOpen={resumeLesson}
+		onRetry={() => setReadAttempt(n => n + 1)} showSample={!playing}/>}
 	</>;
 }

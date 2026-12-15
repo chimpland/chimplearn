@@ -16,7 +16,8 @@
  * Existing core-to-core rebinding behavior is unchanged.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useShortcutFilter } from "../voice-preferences";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useOptionalInteractionLayers } from "../interaction-layers";
 import { isInteractionScopeEligible } from "../plugin-input-focus";
 import {
@@ -60,22 +61,38 @@ export function KeyboardSection() {
 	const [overrides, setOverrides] = useState<KeymapOverrides>({});
 	const [rebinding, setRebinding] = useState<KeymapAction | null>(null);
 	const [rebindError, setRebindError] = useState<string | null>(null);
-	const [nonce, setNonce] = useState(0);
 	const revision = useKeymapRevision();
-	const { candidates, rows: pluginRows } = usePluginShortcutRows();
+	const { candidates, rows } = usePluginShortcutRows();
+	const { matches, search, filtered } = useShortcutFilter();
+	const pluginRows = rows.filter(row => matches(row.name,row.binding ?? "",row.pluginName));
+	const coreRows = KEYBOARD_ACTIONS.filter(action => matches(action.label, overrides[action.id] ?? action.binding, action.scope));
+	const previous = useRef<KeymapAction | null>(null);
+	useLayoutEffect(() => {
+		const id = rebinding ?? previous.current;
+		previous.current = rebinding;
+		if (!id || !rootRef.current) return;
+		const row = [...rootRef.current.querySelectorAll<HTMLElement>("[data-settings-row]")].find(el=>el.dataset.testid === "kbd-row-" + id);
+		const target = row?.querySelector("button") ?? rootRef.current.querySelector("input");
+		if (document.activeElement === document.body || row?.contains(document.activeElement)) target?.focus();
+	}, [rebinding]);
 	const beginRebind = (id: KeymapAction) => { setRebindError(null); setRebinding(id); };
 
-	// localStorage is read post-mount (SSR-safe); `nonce` re-reads after writes.
-	useEffect(() => {
+	// Read on mount and when another control changes a binding.
+	useEffect(() => { setOverrides(loadOverrides()); }, [revision]);
+
+	function commit(next: KeymapOverrides) {
+		saveOverrides(next);
+		// Commit the actual stored map in the same render that ends recording.
+		// If a query no longer matches, the focus effect can still find search.
 		setOverrides(loadOverrides());
-	}, [nonce, revision]);
+	}
 
 	// The capture listener — only while a rebind is armed.
 	useEffect(() => {
 		if (!rebinding) return;
 		const onKey = (e: KeyboardEvent) => {
 			if (!isInteractionScopeEligible(rootRef.current, controller)) return;
-			if (rebinding.startsWith("plugin:") && (e.repeat || e.isComposing || e.keyCode === 229)) return;
+			if (e.repeat || e.isComposing || e.keyCode === 229) return;
 			if (e.key === "Escape") controller?.claimEscape(e);
 			e.preventDefault();
 			e.stopPropagation();
@@ -96,34 +113,37 @@ export function KeyboardSection() {
 				if (!row || row.status !== "active") { setRebindError(row?.reason ?? "This plugin action is no longer available."); return; }
 			}
 			setRebindError(null);
-			saveOverrides(next);
+			commit(next);
 			setRebinding(null);
-			setNonce((n) => n + 1);
 		};
 		window.addEventListener("keydown", onKey, true);
 		return () => window.removeEventListener("keydown", onKey, true);
 	}, [rebinding, controller, candidates]);
 
-	function resetOne(id: KeyAction) {
-		saveOverrides(nextOverrides(loadOverrides(), id, null));
-		setNonce((n) => n + 1);
+	function resetOne(id: KeymapAction, value: "" | null = null) {
+		// Reset removes its own button, and a filtered row may disappear.
+		const panel = rootRef.current;
+		if (filtered) panel?.querySelector("input")?.focus();
+		else if (panel) [...panel.querySelectorAll("button")].find(el => el.dataset.testid === "kbd-rebind-" + id)?.focus();
+		commit(nextOverrides(loadOverrides(), id, value));
 	}
 
 	function resetAll() {
-		saveOverrides({});
-		setNonce((n) => n + 1);
+		rootRef.current?.querySelector("input")?.focus();
+		commit({});
 	}
 
 	const overridden = (id: KeyAction) => overrides[id] !== undefined;
 
 	return (
-		<>
+		<div ref={rootRef} className="pref-keys">
+			{search(!coreRows.length && !pluginRows.length)}
 			{rebindError && rebinding && <p role="alert" className="text-xs text-destructive">{rebindError}</p>}
 			{SCOPES.map(({ scope, label }) => {
-				const actions = KEYBOARD_ACTIONS.filter((a) => a.scope === scope);
+				const actions = coreRows.filter((a) => a.scope === scope);
 				if (!actions.length) return null;
 				return (
-					<div key={scope} ref={scope === "global" ? rootRef : undefined} data-testid={`kbd-scope-${scope}`}>
+					<div key={scope} data-testid={`kbd-scope-${scope}`}>
 						<p className="mb-1 text-xs uppercase tracking-widest text-muted-foreground/70">{label}</p>
 						<div className="flex flex-col gap-2">
 							{actions.map((def) => {
@@ -136,7 +156,7 @@ export function KeyboardSection() {
 										testid={`kbd-row-${def.id}`}
 									>
 										<span className="flex items-center gap-2">
-											<kbd className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-ui text-xs">
+											<kbd aria-live="polite" className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-ui text-xs">
 												{rebinding === def.id ? "Press keys…" : effective ? formatBinding(effective) : "Unbound"}
 											</kbd>
 											{def.displayOnly ? null : rebinding === def.id ? (
@@ -151,6 +171,7 @@ export function KeyboardSection() {
 												<>
 													<button
 														type="button"
+														aria-label={"Rebind " + def.label}
 														onClick={() => beginRebind(def.id)}
 														data-testid={`kbd-rebind-${def.id}`}
 														className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
@@ -160,6 +181,7 @@ export function KeyboardSection() {
 													{overridden(def.id) && (
 														<button
 															type="button"
+															aria-label={"Reset " + def.label}
 															onClick={() => resetOne(def.id)}
 															data-testid={`kbd-reset-${def.id}`}
 															className="text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
@@ -184,24 +206,25 @@ export function KeyboardSection() {
 					<span className="flex items-center gap-2">
 						<kbd className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-ui text-xs">{rebinding === row.id ? "Press keys…" : row.binding ? formatBinding(row.binding) : "Unbound"}</kbd>
 						{rebinding === row.id ? <button type="button" onClick={() => { setRebinding(null); setRebindError(null); }} className="text-xs text-muted-foreground">Cancel</button> : <>
-							<button type="button" data-testid={`kbd-rebind-${row.id}`} onClick={() => beginRebind(row.id)} className="text-xs text-muted-foreground hover:underline">Rebind</button>
-							{row.binding && <button type="button" data-testid={`kbd-clear-${row.id}`} onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, "")); setNonce(n => n + 1); }} className="text-xs text-muted-foreground hover:underline">Clear</button>}
-							{overrides[row.id] !== undefined && <button type="button" data-testid={`kbd-reset-${row.id}`} onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, null)); setNonce(n => n + 1); }} className="text-xs text-muted-foreground hover:underline">Reset</button>}
+							<button type="button" data-testid={`kbd-rebind-${row.id}`} aria-label={"Rebind " + row.name} onClick={() => beginRebind(row.id)} className="text-xs text-muted-foreground hover:underline">Rebind</button>
+							{row.binding && <button type="button" data-testid={`kbd-clear-${row.id}`} aria-label={"Clear " + row.name} onClick={() => resetOne(row.id, "")} className="text-xs text-muted-foreground hover:underline">Clear</button>}
+							{overrides[row.id] !== undefined && <button type="button" data-testid={`kbd-reset-${row.id}`} aria-label={"Reset " + row.name} onClick={() => resetOne(row.id)} className="text-xs text-muted-foreground hover:underline">Reset</button>}
 						</>}
 					</span>
 				</SettingsRow>)}</div>
 			</div>)}
-			<div className="mt-1 flex items-center justify-between">
-				<span className="text-xs text-muted-foreground/70">Stored on this device (lh:keymap) — overrides only.</span>
+			{!filtered && <div className="pref-reset">
+				<span className="text-xs text-muted-foreground">Changes take effect immediately.</span>
 				<button
 					type="button"
+					disabled={!Object.keys(overrides).length}
 					onClick={resetAll}
 					data-testid="kbd-reset-all"
 					className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
 				>
 					Reset all to defaults
 				</button>
-			</div>
-		</>
+			</div>}
+		</div>
 	);
 }

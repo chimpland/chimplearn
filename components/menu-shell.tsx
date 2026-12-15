@@ -2,6 +2,8 @@
 
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { computePopupPlacement, popupAnchorRect, useAnchoredPlacement, type PopupAlign, type PopupPlacement, type PopupSide } from "./anchored-popup-placement";
+import { rememberPickerField } from "./voice-picker";
+import { walkPreferences } from "./voice-dialog";
 import { createPortal } from "react-dom";
 import { INTERACTION_LAYER_Z_BASE } from "./host-dialog";
 import { InteractionLayerOwner, useInteractionLayer, useInteractionLayers, type CloseOutcome, type CloseReason } from "./interaction-layers";
@@ -78,6 +80,7 @@ export function MenuShell({
 	children,
 	onClose,
 	onTab,
+	restorePicker,
 	ownerId,
 	highlightOptions = true,
 }: {
@@ -102,6 +105,8 @@ export function MenuShell({
 	onClose?: (reason: CloseReason) => CloseOutcome | void;
 	/** Opt-in local Tab disposition; native Tab never navigates the host. */
 	onTab?: () => void;
+	/** Restore a selected preference or the writer that invoked the model shortcut. */
+	restorePicker?: "trigger" | "writer";
 	ownerId?: string;
 	/** General content popovers (e.g. quotation cards) use the shell's
 	 * placement but must not inherit dropdown option styling. */
@@ -120,10 +125,15 @@ export function MenuShell({
 	useLayoutEffect(() => { resolvedAnchorRef.current = anchor() as HTMLElement | null; });
 	const returnTo = useRef<HTMLElement | null>(null);
 	const escaped = useRef(false);
+	const selection = useRef<(() => void) | undefined>(undefined);
 	useLayoutEffect(() => {
 		const active = document.activeElement;
 		if (active && resolvedAnchorRef.current?.contains(active)) returnTo.current = active as HTMLElement;
-	}, []);
+		else if (restorePicker === "writer" && active && active !== document.body && !active.closest("[data-lh-menu]")) {
+			returnTo.current = active as HTMLElement;
+			selection.current = rememberPickerField(active as HTMLElement);
+		} else if (restorePicker && resolvedAnchorRef.current?.matches("button")) returnTo.current = resolvedAnchorRef.current;
+	}, [restorePicker]);
 	const originOwner = controller.ownerOf(anchor());
 	const layer = useInteractionLayer({
 		kind: "popup", enabled: true, rootRef: menuRef, anchorRef: anchorRef ?? resolvedAnchorRef, ownerId: ownerId ?? originOwner?.id,
@@ -138,12 +148,18 @@ export function MenuShell({
 	// or a deliberate focus move always wins over this return.
 	useLayoutEffect(() => () => {
 		const opener = returnTo.current;
-		if (!escaped.current || !opener) return;
+		const picked = restorePicker && menuRef.current?.contains(document.activeElement);
+		if ((!escaped.current && !picked) || !opener) return;
 		const generation = controller.getGeneration(), revision = controller.getFocusRevision();
-		queueMicrotask(() => {
-			if (controller.isElementEligible(opener)) controller.restoreFocus(opener, generation, revision);
-		});
-	}, [controller]);
+		const restore = () => {
+			if (controller.isElementEligible(opener) && controller.restoreFocus(opener, generation, revision)) selection.current?.();
+		};
+		// Modal focus scopes repair a removed input by focusing the frame.
+		// Return a stable button before removal. A newly mounted editor can
+		// still take its explicit autofocus during the following layout phase.
+		if (restorePicker === "trigger" && picked) restore();
+		else queueMicrotask(restore);
+	}, [controller, restorePicker]);
 	const portal = controller.getPortalContainer(anchor(), ownerId ?? originOwner?.id);
 
 	// Announce open↔close for lockable surfaces (see MENU_OPEN_EVENT).
@@ -179,7 +195,8 @@ export function MenuShell({
 	// bubble here, and the input/textarea guard is belt-and-braces.
 	const onBodyKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
 		if (!controller.isElementEligible(menuRef.current)) return;
-		if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+		if (e.key === "Tab" && !onTab && (restorePicker || menuRef.current?.closest('[role="dialog"]'))) return walkPreferences(e);
+		if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || (e.target as Element).tagName === "SELECT") return;
 		const { key } = e;
 		if (onTab && key === "Tab" && !e.metaKey && !e.ctrlKey && !e.altKey) {
 			e.preventDefault(); e.stopPropagation();

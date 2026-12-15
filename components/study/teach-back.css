@@ -163,3 +163,19 @@
 		65% { transform: scale(.91) rotate(6deg); }
 	}
 }
+
+/* At reading zoom use the whole line for the question. The portrait
+   sits beside the speaker's name instead of claiming a text column. */
+@container study (max-width:17rem) {
+	.teach-scene { display:block; padding:.4rem; }
+	.teach-bubble { margin:0; padding:.48rem; }
+	.teach-bubble::before { display:none; }
+	.teach-bubble strong { margin-left:2.2rem; min-height:2.25rem; display:flex; align-items:center; }
+	.teach-bubble p { font-size:.98rem; line-height:1.37; }
+	.teach-pip { position:absolute; top:.78rem; left:.82rem; width:1.85rem; z-index:1; margin:0; }
+	.teach-stamps { grid-template-columns:minmax(0,1fr); gap:.28rem; }
+	.teach-stamps::before { display:none; }
+	.teach-stamps li { display:flex; flex-wrap:wrap; align-items:center; gap:.38rem; font-size:.85rem; }
+	.teach-stamps li > span { width:1.45rem; height:1.45rem; margin:0; box-shadow:none; }
+	.teach-stamps small { margin-left:auto; }
+}
