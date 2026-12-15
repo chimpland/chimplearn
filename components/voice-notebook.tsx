@@ -22,12 +22,14 @@ export function NotebookExample({ id }: { id?: string }) {
 	</div>;
 }
 
-const atEnd = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 3 &&
-	el.scrollWidth - el.scrollLeft - el.clientWidth < 3;
+const atEnd = (el: HTMLElement, horizontal: boolean) => el.scrollHeight - el.scrollTop - el.clientHeight < 3 &&
+	(!horizontal || el.scrollWidth - el.scrollLeft - el.clientWidth < 3);
 
-// A new speech partial is not a request to leave the step being read.
+// Keep the step being read through both keystrokes and speech updates.
 // Resume following when the learner scrolls back to the end or asks for a line.
-function useNotebookScroll(location: Location | undefined, content: unknown, partial?: string) {
+export function useNotebookScroll(content: unknown, { location, partial, horizontal = true }: {
+	location?: Location; partial?: string; horizontal?: boolean;
+}) {
 	const node = useRef<HTMLDivElement>(null);
 	const following = useRef(true);
 	const view = useRef({ width: 0, height: 0 });
@@ -45,13 +47,13 @@ function useNotebookScroll(location: Location | undefined, content: unknown, par
 		function align(aim?: HTMLElement | null) {
 			if (!el) return;
 			el.scrollTop = aim ? aim.offsetTop - (el.clientHeight - aim.offsetHeight) / 2 : el.scrollHeight;
-			if (el.clientWidth < el.scrollWidth) {
+			if (horizontal && el.clientWidth < el.scrollWidth) {
 				el.scrollLeft = aim ? aim.offsetLeft - 8 : el.scrollWidth;
 			}
 		}
 		if (jump) {
 			align(location?.end ? undefined : target);
-			following.current = atEnd(el);
+			following.current = atEnd(el, horizontal);
 		} else if (following.current) align();
 		if (jump && target && el.classList.contains("voice-work")) revealInAnswer(target);
 		view.current = { width: el.clientWidth, height: el.clientHeight };
@@ -62,7 +64,7 @@ function useNotebookScroll(location: Location | undefined, content: unknown, par
 		});
 		observer.observe(el);
 		return () => observer.disconnect();
-	}, [content, partial, location]);
+	}, [content, partial, location, horizontal]);
 	return {
 		ref: node,
 		onScroll() {
@@ -71,7 +73,7 @@ function useNotebookScroll(location: Location | undefined, content: unknown, par
 			// A resize can deliver a clamped scroll offset before the browser
 			// reports the new box. Keep the reader's intent through that frame.
 			if (el.clientWidth !== view.current.width || el.clientHeight !== view.current.height) return;
-			following.current = atEnd(el);
+			following.current = atEnd(el, horizontal);
 		},
 	};
 }
@@ -90,8 +92,8 @@ export function VoiceNotebook({ work, modelLines, value, partial, location, empt
 	valuesClosed: boolean;
 	onToggleValues: () => void;
 }) {
-	const page = useNotebookScroll(location, work ?? value, partial);
-	const margin = useNotebookScroll(location, valuesClosed ? undefined : work?.variables);
+	const page = useNotebookScroll(work ?? value, { location, partial });
+	const margin = useNotebookScroll(valuesClosed ? undefined : work?.variables, { location });
 	const rows: Work["steps"] = work?.steps ?? (value ? value.split("\n").map((markdown,line) => ({ markdown, line, kind: "text" })) : []);
 	const variables = work?.variables ?? [];
 	return <div className="voice-paper" data-values-closed={valuesClosed && !!variables.length || undefined}>

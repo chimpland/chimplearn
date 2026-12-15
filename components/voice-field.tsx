@@ -6,7 +6,7 @@ import { ArrowUpRight, AudioLines, Check, CircleHelp, Keyboard, Mic, PencilLine,
 import { formatVoiceWork, joinVoiceMath } from "@/src/core";
 import { PathText } from "./file-path-chip";
 import { StudyContext, StudyLauncher } from "./study/context";
-import { NotebookExample, VoiceNotebook } from "./voice-notebook";
+import { NotebookExample, useNotebookScroll, VoiceNotebook } from "./voice-notebook";
 import { navigateAnswer, showPrompt } from "./answer-navigation";
 import { LessonSkyline } from "./lesson-skyline";
 import { WavingChimp } from "./waving-chimp";
@@ -160,12 +160,9 @@ export function typedSheet(text: string): Sheet {
 
 function EquationPreview({ sheet }: { sheet: Sheet }) {
 	const steps = sheet.work?.steps.filter(step => step.kind !== "text");
-	const ref = useRef<HTMLDivElement>(null);
-	useLayoutEffect(() => {
-		if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
-	}, [sheet]);
+	const preview = useNotebookScroll(sheet, { horizontal: false });
 	if (!steps?.length) return null;
-	return <div className="voice-preview" ref={ref} aria-label="Equation preview">
+	return <div className="voice-preview" {...preview} aria-label="Equation preview">
 		{steps.map((step, i) => <div key={i}><PathText text={step.markdown}/>
 			{step.inferred && <small>Inferred · preview only</small>}{step.warning && <small>{step.warning}</small>}</div>)}
 	</div>;

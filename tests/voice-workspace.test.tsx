@@ -101,6 +101,49 @@ test("typing and editing update the equation the tutor receives, and Clear can b
 	}, true);
 });
 
+test("typing reasoning holds the equation in view until the reader scrolls back to the end", async () => {
+	function Editor() {
+		const [value, setValue] = useState("");
+		return <VoiceField kind="choice" value={value} onChange={setValue}>
+			{field => <textarea value={field.value} onInput={event => field.onValueChange(event.currentTarget.value)}/>}
+		</VoiceField>;
+	}
+	await withEditor(<Editor/>, async ({ host }) => {
+		const input = host.querySelector("textarea")!;
+		const type = (text: string) => act(async () => {
+			input.value = text;
+			input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+		});
+		const lines = Array.from({ length: 16 }, (_, i) => "x = " + (i + 1)).join("\n");
+		await type(lines);
+		const preview = host.querySelector<HTMLElement>(".voice-preview")!;
+		// LinkeDOM has no layout. Model four visible rows and clamp like the browser.
+		let top = 0;
+		Object.defineProperties(preview, {
+			clientHeight: { value: 100 }, scrollHeight: { get: () => preview.childElementCount * 25 },
+			clientWidth: { value: 200 }, scrollWidth: { value: 400 },
+			scrollTop: { get: () => top, set: (y: number) => { top = Math.min(y, preview.scrollHeight - 100); } },
+		});
+		await type(lines + "\ny = 2");
+		assert.equal(top, preview.scrollHeight - 100);
+		const scroll = (y: number) => {
+			preview.scrollTop = y;
+			preview.dispatchEvent(new dom.window.Event("scroll"));
+		};
+		preview.scrollLeft = 30;
+		scroll(125);
+		await type(lines + "\ny = 25");
+		await type(lines + "\ny = 25\nz = 3");
+		assert.equal(top, 125);
+		assert.equal(preview.scrollLeft, 30);
+		assert.equal(host.querySelector("textarea"), input);
+		scroll(preview.scrollHeight);
+		await type(lines + "\ny = 25\nz = 3\nx + y");
+		assert.equal(top, preview.scrollHeight - 100);
+		assert.equal(preview.scrollLeft, 30);
+	}, true);
+});
+
 test("the blank notebook demonstrates a real calculation without creating a step or a saved value", async () => {
 	const example = typedSheet("x = 5\nx × 32");
 	assert.deepEqual(example.work?.variables.map(v => [v.id, v.value]), [["x", "5"]]);
