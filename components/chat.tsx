@@ -2858,7 +2858,9 @@ export function DockOverlay({
 	// Expanded native answers and practice work also get extra writing room.
 	const { appearance } = useAppearance();
 	const answering = expanded && !revealPending && !pluginQuestion && !unreadablePlugin && (!!pending || (!!practice && !pluginPractice));
-	const workspace = answering && (appearance.adaptiveQuestions || !pending) ? answerWorkspaceWidth(rem, blockW) : null;
+	// Keep the plan marginalia's flank: the workspace only opens when both fit.
+	const workspace = answering && (appearance.adaptiveQuestions || !pending)
+		? answerWorkspaceWidth(rem, blockW - (pending && plan ? 2 * (MARGIN_MIN_W + 2 * MARGIN_GAP) : 0)) : null;
 	const adaptive = !workspace && appearance.adaptiveQuestions && !!pending && !pluginQuestion && !unreadablePlugin;
 	const { snapshot: plugins } = usePlugins();
 	const questionSource = pluginQuestion && pluginDraft ? pluginQuestion : undefined;

@@ -8,6 +8,7 @@ import { CornerDownLeftIcon, DumbbellIcon, Network, AudioLines } from "lucide-re
 import { VoiceSetup } from "./voice-setup";
 import { VoiceField } from "./voice-field";
 import { VoiceSession, continueVoiceInto } from "./voice-session";
+import { useVoiceDesk } from "./voice-desk";
 import { GraphView } from "@/components/graph-view";
 import { MinimalHome } from "@/components/minimal-home";
 import { SetupDialog } from "@/components/setup-dialog";
@@ -53,7 +54,7 @@ export function Home({
 	const chromeStyle = useSurfaceChromeStyle(surfaceTarget);
 	const [folderFilterSlot, setFolderFilterSlot] = useState<HTMLElement | null>(null);
 	const [topic, setTopic] = useState("");
-	const [desk, setDesk] = useState(true);
+	const [desk, setDesk] = useVoiceDesk();
 	/* The topic MIRROR ("nothing gets lost" round, 2026-10-01 — same
 	 * mechanics as the chat composer, owner's consistency ruling): a
 	 * dictation flush lands via setState, invisible to a closure that
