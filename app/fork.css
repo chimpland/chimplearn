@@ -1,0 +1,12 @@
+@import "./voice.css";
+@import "../components/study/study.css";
+@import "../components/study/review.css";
+@import "../components/study/learning-map.css";
+@import "../components/study/physics-lab.css";
+@import "../components/study/teach-back.css";
+@import "./chimpland.css";
+@import "./preferences.css";
+@import "../components/study/diagrams.css";
+@import "./lesson.css";
+@import "./answer.css";
+@import "./tutorial.css";

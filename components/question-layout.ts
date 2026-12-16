@@ -213,22 +213,6 @@ export function dockContainerMax(blockWidth: number, rem: number, transcriptMaxW
 	return Math.min(cap, blockWidth - rem);
 }
 
-/** Add a little writing room after measuring the question, without changing
- * its column breakpoints. A null override leaves the responsive dock alone. */
-export function answerDockWidth(rem: number, containerMax: number, layout: QuestionLayout | null): number | null {
-	const { container, chrome } = questionCardGeometry(rem);
-	const width = layout ? Math.max(container, layout.width + chrome) : container;
-	const target = Math.min(containerMax, width + 4 * rem);
-	return target > container ? target : null;
-}
-
-/** Fit two legible panes in the actual lesson column. The transcript's
- * reading width should not cap a working area containing two documents. */
-export function answerWorkspaceWidth(rem: number, blockWidth: number): number | null {
-	const available = blockWidth - rem;
-	return available >= 60 * rem ? Math.min(available, 92 * rem) : null;
-}
-
 /** Everything a solved layout's measurements depend on besides content and
  *  widths: the reading font and size, and the markdown styles that change
  *  text metrics (heading weight, code ligatures). */

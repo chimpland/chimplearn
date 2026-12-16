@@ -28,6 +28,7 @@ import {
 	ConversationEmptyState,
 	ConversationScrollButton,
 } from "@/components/ai-elements/conversation";
+import { lessonComponents } from "./lesson-terms";
 import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message";
 import { PathText } from "@/components/file-path-chip";
 import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai-elements/reasoning";
@@ -46,13 +47,15 @@ import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { dockStateKey } from "@/components/dock-state-key";
 import { clearOpeningPrompt, readOpeningPromptEntry, stashOpeningPrompt, OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
 import { forwardDockWheel, useDockHeight } from "@/components/dock-height";
-import { createDockMorph, createDockWidthMorph } from "@/components/dock-morph";
+import { createDockMorph, createDockWidthMorph, DOCK_EASING } from "@/components/dock-morph";
 import { useAppearance } from "@/components/settings/appearance";
-import { answerDockWidth, answerWorkspaceWidth, dockContainerMax, layoutFontKey, questionCardGeometry, rootRem, type QuestionLayout } from "@/components/question-layout";
+import { answerDockWidth, answerSpace } from "./answer-width";
+import { dockContainerMax, layoutFontKey, questionCardGeometry, rootRem, type QuestionLayout } from "@/components/question-layout";
 import { QueuedSteersBody, type QueuedSteerLine } from "@/components/queued-steers";
 import { DictationBar, finishDictation, joinDictation, useDictation, type Dictation } from "@/components/dictation";
 import { useFieldCycle } from "@/components/field-cycle";
 import { useOptionalInteractionLayers } from "./interaction-layers";
+import { useAnswerToggle } from "./answer-toggle";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
 import { JobsContext } from "@/components/jobs-context";
 import { StatsBar } from "@/components/stats-bar";
@@ -2100,7 +2103,7 @@ export function Chat({
 														const jumpId = sourceTextJumpId(part, sourceTextParts);
 														return (
 															<div key={part.id || pi} id={jumpId ? messageAnchorId(jumpId) : undefined} data-source-message-id={sourceId ?? undefined} className="lh-source-passage">
-																<MessageResponse streaming={streamingMarkdown}>{part.text}</MessageResponse>
+																<MessageResponse components={lessonComponents()} streaming={streamingMarkdown}>{part.text}</MessageResponse>
 															</div>
 														);
 													}
@@ -2851,9 +2854,9 @@ export function DockOverlay({
 	// Expanded native answers and practice work also get extra writing room.
 	const { appearance } = useAppearance();
 	const answering = expanded && !revealPending && !pluginQuestion && !unreadablePlugin && (!!pending || (!!practice && !pluginPractice));
-	// Keep the plan marginalia's flank: the workspace only opens when both fit.
-	const workspace = answering && (appearance.adaptiveQuestions || !pending)
-		? answerWorkspaceWidth(rem, blockW - (pending && plan ? 2 * (MARGIN_MIN_W + 2 * MARGIN_GAP) : 0)) : null;
+	const { width: workspace, offset } = answerSpace(rem,
+		answering && (appearance.adaptiveQuestions || !pending) ? blockW : 0,
+		pending && plan ? MARGIN_MIN_W + 2 * MARGIN_GAP : 0);
 	const adaptive = !workspace && appearance.adaptiveQuestions && !!pending && !pluginQuestion && !unreadablePlugin;
 	const { snapshot: plugins } = usePlugins();
 	const questionSource = pluginQuestion && pluginDraft ? pluginQuestion : undefined;
@@ -2894,7 +2897,7 @@ export function DockOverlay({
 	const preferredW = Math.max(nativeW, pluginW);
 	const adaptedW = workspace ?? (expanded && !revealPending && preferredW > DOCK_W ? preferredW : null);
 	const dockW = Math.min(adaptedW ?? DOCK_W, blockW || Infinity);
-	const flankW = Math.round(blockW / 2 - dockW / 2 - 2 * MARGIN_GAP);
+	const flankW = Math.round(blockW / 2 - dockW / 2 + offset - 2 * MARGIN_GAP);
 	const dockRef = useRef<HTMLDivElement>(null);
 	const widthMorphRef = useRef<ReturnType<typeof createDockWidthMorph> | null>(null);
 	if (!widthMorphRef.current) widthMorphRef.current = createDockWidthMorph();
@@ -2990,15 +2993,8 @@ export function DockOverlay({
 		return () => root.removeEventListener("wheel", onWheel);
 	}, [scrollRef]);
 
-	// Explicit expand (bar click): the smooth scroll to the bottom takes
-	// hundreds of ms, during which the position is still legitimately inside
-	// the collapse zone — the machine would instantly re-collapse the dock
-	// (open → snap shut → reopen at the bottom, the flicker). Suppress the
-	// collapse branch until the reveal scroll settles or is interrupted.
-	// (Flicker round, 2026-09-26: extracted — the probe arrival at the
-	// bottom is the SAME motion class and needs the same cover; the owner's
-	// phrasing: the arrival's open and its scroll-to-bottom "should be the
-	// same kind of motion".)
+	// Let the dock own the motion. A second spring on the transcript
+	// outlasts the opening and can fold it again before the scroll settles.
 	const expandIntentRef = useRef(false);
 	const intentTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 	const suppressFoldDuringReveal = () => {
@@ -3007,11 +3003,15 @@ export function DockOverlay({
 		intentTimerRef.current = setTimeout(() => {
 			expandIntentRef.current = false;
 		}, 2000);
-		return Promise.resolve(scrollToBottom()).finally(() => {
+		return Promise.resolve(scrollToBottom("instant")).finally(() => {
 			clearTimeout(intentTimerRef.current);
 			expandIntentRef.current = false;
 		});
 	};
+	const toggle = useAnswerToggle(pending || (practice && !pluginPractice) ? mode : null, shellRef, expanded, open => {
+		if (open) setRevealed(true);
+		setExpanded(open);
+	});
 	const expandAndReveal = () => {
 		setRevealed(true); // the teach-check invitation was accepted (W5)
 		setExpanded(true);
@@ -3063,7 +3063,7 @@ export function DockOverlay({
 		const el = scrollRef.current;
 		if (!el) return;
 		const onScroll = () => {
-			if (!pendingRef.current) return;
+			if (!pendingRef.current || toggle.hidden.current) return;
 			// Resize mute (owner, resize round): a geometry change re-clamps
 			// scrollTop and the browser emits the clamp as a scroll event —
 			// reading the transient position folded the box to the bar for a
@@ -3078,13 +3078,16 @@ export function DockOverlay({
 				// folded on stick-to-bottom's catch-up transients; a real fold
 				// needs the distance AND stick-to-bottom agreeing the learner
 				// left the bottom.
-				if (d > COLLAPSE_DIST && !expandIntentRef.current && !atBottomRef.current) setExpanded(false);
+				if (d > COLLAPSE_DIST && !expandIntentRef.current && !atBottomRef.current) {
+					toggle.capture();
+					setExpanded(false);
+				}
 			} else if (d < EXPAND_DIST) {
 				// Teach checks stay collapsed until the learner opens them (W5): the
 				// at-bottom auto-expand would pop the form over the teaching.
 				if (requiresRevealRef.current && !revealedRef.current) return;
 				setExpanded(true);
-				void scrollToBottom();
+				void scrollToBottom("instant");
 			}
 		};
 		el.addEventListener("scroll", onScroll, { passive: true });
@@ -3107,15 +3110,16 @@ export function DockOverlay({
 	// whenever the variant (chat ↔ question ↔ collapsed bar) changes. Typing
 	// growth keeps the same stateKey and is NOT animated.
 	// The fold's CONTENT fade (owner round, 2026-10-05): the shell height
-	// morphs, but the bar↔form content used to hard-swap. A WAAPI fade/rise
+	// morphs, but the bar↔form content used to hard-swap. A brief opacity change
 	// on the toggle — no remount, so the question form's state survives.
 	const prevExpandedForFadeRef = useRef(expanded);
 	useIsoLayoutEffect(() => {
 		if (prevExpandedForFadeRef.current === expanded) return;
 		prevExpandedForFadeRef.current = expanded;
+		if (toggle.instant.current || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
 		contentRef.current?.animate(
-			[{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "translateY(0)" }],
-			{ duration: 160, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
+			[{ opacity: 0.65 }, { opacity: 1 }],
+			{ duration: 90, easing: DOCK_EASING },
 		);
 	}, [expanded]);
 	// The height-morph key (components/dock-state-key.ts): the expanded
@@ -3135,13 +3139,29 @@ export function DockOverlay({
 	useIsoLayoutEffect(() => {
 		const el = dockRef.current;
 		if (el) widthMorphRef.current?.layout(el, adaptedW ?? DOCK_W, measureBlock);
+		if (toggle.instant.current) {
+			toggle.instant.current = false;
+			for (const node of [el, shellRef.current, contentRef.current, contentRef.current?.querySelector(".dock-variant")]) {
+				for (const animation of node?.getAnimations?.() ?? []) {
+					if (animation.effect?.getComputedTiming().endTime !== Infinity) animation.finish();
+				}
+			}
+			// Fill the space the answer covered with earlier reading. Leave a
+			// scrolled-up reader exactly where they are.
+			const scroll = scrollRef.current;
+			if (!expanded && scroll && blockRef.current) {
+				const spare = reserveRef.current - blockRef.current.offsetHeight - GRADIENT_H;
+				const limit = scroll.scrollHeight - scroll.clientHeight - spare;
+				if (scroll.scrollTop > limit) scroll.scrollTop = Math.max(0, limit);
+			}
+		}
 	});
 
 	return (
 		<div className="pointer-events-none absolute inset-x-0 bottom-0" style={{ right: sbInset }}>
 			<div className="h-24 bg-gradient-to-t from-background via-background/85 to-transparent" />
 			<div ref={blockRef} className="relative bg-background pb-5">
-				<div ref={dockRef} data-dock-width={adaptedW ?? undefined} data-answer-workspace={workspace ? "" : undefined} className={DOCK} style={adaptedW ? { maxWidth: adaptedW } : undefined}>
+				<div ref={dockRef} data-dock-width={adaptedW ?? undefined} data-answer-workspace={workspace ? "" : undefined} className={DOCK} style={adaptedW ? { maxWidth: adaptedW, right: offset || undefined, position: offset ? "relative" : undefined } : undefined}>
 					<div ref={viewportRef} data-dock-viewport="" className="pointer-events-auto">
 					<div ref={bodyRef}>
 					{setupCta}
@@ -3283,7 +3303,7 @@ export function DockOverlay({
 						type="button"
 						data-testid="plan-marginalia"
 						onClick={onOpenPlan}
-						style={{ left: `calc(50% + ${dockW / 2 + MARGIN_GAP}px)` }}
+						style={{ left: `calc(50% + ${dockW / 2 - offset + MARGIN_GAP}px)` }}
 						className={`absolute bottom-5 right-4 top-0 cursor-pointer transition-[filter,opacity] duration-300 ease-out ${
 							expanded && flankW >= MARGIN_MIN_W
 								? "pointer-events-auto opacity-100 blur-0"

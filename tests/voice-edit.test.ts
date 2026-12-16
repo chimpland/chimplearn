@@ -411,25 +411,26 @@ describe("POST /api/voice/edit Strong model transport and prompt discipline", ()
 		assert.equal(claudeRes.status, 200);
 		assert.equal(claudeSessionId, undefined);
 
-		// Upstream Antigravity runs only through managed ACP tasks, so the old
-		// fork raw ACP stream test is gone. Keep the session id check.
-		let agySessionId: string | undefined = "should-be-cleared";
 		const agyModel = makeModel(ANTIGRAVITY_PROVIDER, "gemini-4-neon");
 		const agyHandler = createVoiceEditHandler({
 			env: {},
 			readSettings: () => strongSettings(ANTIGRAVITY_PROVIDER, "gemini-4-neon", "high"),
 			providerKeyPresent: () => true,
-			newSessionId: () => "must-not-be-sent",
-			engineForSpec: () =>
-				staticEngine(agyModel, JSON.stringify({ lines: ["fixed line"] }), {
-					onCall: (_ctx, opts) => {
-						agySessionId = opts?.sessionId;
-					},
-				}),
+			newSessionId: () => assert.fail("unexpected session"),
+			engineForSpec: () => staticEngine(agyModel, "raw stream unsupported"),
+			managedAnswer: async opts => {
+				assert.equal(opts.chatId, undefined);
+				assert.equal(opts.nativeThread, undefined);
+				assert.equal(opts.turns.length, 1);
+				assert.match(opts.turns[0]!.text, /old line/);
+				assert.equal(opts.instructions, VOICE_EDIT_SYSTEM_PROMPT);
+				assert.ok(opts.signal);
+				return { outcome: "done", text: '{"lines":["fixed line"]}' };
+			},
 		});
 		const agyRes = await agyHandler(makeRequest({ lines: ["old line"], instruction: "replace old with fixed" }));
 		assert.equal(agyRes.status, 200);
-		assert.equal(agySessionId, undefined);
+		assert.deepEqual(await agyRes.json(), { lines: ["fixed line"] });
 	});
 
 	it("rejects provider mismatch if engine does not honor configured Strong model", async () => {

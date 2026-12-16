@@ -7,6 +7,7 @@
  * Writes nothing to chat sessions, graph ledgers, or usage files.
  */
 
+import { streamSideAnswer } from "../agent/side-chat.ts";
 import { randomUUID } from "node:crypto";
 import {
 	normalizeContext,
@@ -70,6 +71,7 @@ export interface VoiceEditResponse {
 }
 
 export interface VoiceEditDeps {
+	managedAnswer?: typeof streamSideAnswer;
 	env?: Record<string, string | undefined>;
 	readSettings?: () => UserSettings | null;
 	refreshSubscriptionCatalog?: (provider: string) => Promise<void>;
@@ -400,6 +402,22 @@ export function createOneShotHandler(deps: VoiceEditDeps, header: string, prepar
 				return errorResponse("The configured Strong model provider could not be honored.", 503);
 			}
 
+			// Native models accept managed, tool-free tasks only. Never resume a lesson.
+			if (spec.provider === ANTIGRAVITY_PROVIDER) {
+				const answer = await raceAbort((deps.managedAnswer ?? streamSideAnswer)({
+					engine, instructions: input.system, signal: combined,
+					turns: [{ role: "user", text: input.prompt }],
+					onText: text => {
+						if (text.length > VOICE_EDIT_MAX_OUTPUT_CHARS) internalController.abort();
+					},
+				}), combined);
+				if (answer.text.length > VOICE_EDIT_MAX_OUTPUT_CHARS) return errorResponse("Model returned an oversized edit response.", 502);
+				if (combined.aborted || answer.outcome === "aborted") return abortResponse();
+				if (answer.outcome === "error") return errorResponse(sanitizeModelError(answer.errorMessage), 502);
+				const output = input.decode(answer.text);
+				return output.ok ? jsonResponse(output.data) : errorResponse(output.error, 502);
+			}
+
 			const context = normalizeContext({
 				systemPrompt: input.system,
 				messages: [
@@ -412,15 +430,8 @@ export function createOneShotHandler(deps: VoiceEditDeps, header: string, prepar
 				tools: [],
 			});
 
-			// SYNC-TODO: upstream Antigravity rejects raw inference (managed ACP
-			// tasks only), so a Strong model on Antigravity fails here at stream time.
-			// One-shot ephemeral call: never pass a reusable sessionId to CLI
-			// transports (Claude Code / Antigravity); supply an ephemeral UUID
-			// for API transports that require a session routing header (OpenCode Go).
-			const sessionId =
-				engine.model.provider === CLAUDE_CODE_PROVIDER || engine.model.provider === ANTIGRAVITY_PROVIDER
-					? undefined
-					: newSessionId();
+			// Claude Code treats a session ID as a request to resume.
+			const sessionId = engine.model.provider === CLAUDE_CODE_PROVIDER ? undefined : newSessionId();
 
 			const streamOptions: SimpleStreamOptions = {
 				signal: combined,
@@ -496,6 +507,7 @@ export function createOneShotHandler(deps: VoiceEditDeps, header: string, prepar
 			if (timeoutController.signal.aborted) {
 				return errorResponse("Voice edit timed out.", 504);
 			}
+			if (internalController.signal.aborted) return errorResponse("Model returned an oversized edit response.", 502);
 			if (request.signal.aborted || error instanceof AbortedWaitError) {
 				return errorResponse("Voice edit request was aborted.", 499);
 			}

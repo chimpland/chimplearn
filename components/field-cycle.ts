@@ -1,23 +1,10 @@
 "use client";
 
 import { useEffect } from "react";
-import { isInteractionElementVisible, useOptionalInteractionLayers } from "./interaction-layers";
+import { notebookTabTargets } from "./voice-focus";
+export { notebookTabTargets };
+import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
-
-// Only Tab substitutes a notebook target. Citation insertion and paste
-// still receive the native fields from the caller's original list.
-export function notebookTabTargets(inputs: readonly HTMLElement[]) {
-	return inputs.map(input => {
-		const field = input.closest(".voice-field");
-		if (!field) return input;
-		return [
-			field.querySelector<HTMLElement>(".voice-keyboard input"),
-			field.querySelector<HTMLElement>(".voice-source"),
-			input,
-			field.querySelector<HTMLElement>('[aria-label="Edit spoken lines"]'),
-		].find(isInteractionElementVisible) ?? input;
-	});
-}
 
 /**
  * TAB CYCLES THE ACTIVE SURFACE'S TEXT FIELDS (owner, keyboard round

@@ -25,6 +25,7 @@ export interface VoiceWorkStep {
 }
 
 export interface VoiceWorkResult {
+	curves?: import("./curves.ts").Curve[];
 	motion?: import("./graph.ts").MotionGraph;
 	steps: VoiceWorkStep[];
 	variables: VoiceWorkVariable[];

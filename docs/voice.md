@@ -32,6 +32,29 @@ Choose **Resume** for your latest saved lesson. The numbers on Home match spoken
 
 Chimplearn opens with the microphone off. Choose **Start talking** or use the default Mac shortcut **⌘D**. The notebook replaces the home shortcuts, recent lessons and speech picker while you work. You can still say “resume physics” or “open study room.” Stop listening and close the notebook to return to the home controls. Your draft stays in the typing field.
 
+## Lessons
+
+Choose **Teach** to work toward an understanding goal or **Practice** to apply something you already know. For a shorter lesson, describe one decision you want to understand. **Study room** is optional. Its activities and rewards are separate from your lesson.
+
+In tutor explanations, hover, focus or tap the first dotted occurrence of a supported bold term for a brief definition. Later mentions retain the tutor’s formatting. Questions and your own work stay free of glossary hints.
+
+## Show your work
+
+Answers and practice problems start with the calculator off. Type or dictate your attempt first. Choose **Calculate** in the text editor, select the calculator icon in the notebook, or say **“calculator on”** to show results for this answer. An explicit spoken request such as **“calculate acceleration”** also turns it on. Generated calculations can be submitted while enabled. Toggle it off to return to your own steps.
+
+Choose **Σ** beside **Dictate** to enter math visually. Try these steps.
+
+1. Enter `b=3`, press Enter, then type `f(x)=b*x`.
+2. Predict what will happen if the sign changes. Enable the calculator. Drag the slider for `b` across zero and trace the graph with the pointer or arrow keys.
+3. Add `f(2)` on a new line. Change `b` and check how the substitution changes.
+4. Use **+ Reason** or Shift+Enter to explain the change in words. Enter starts another equation. **Return to typing** keeps the draft.
+
+To read while answering, press **⌘/** on Mac or **Ctrl+/** elsewhere. Repeat to return to the editor. Stop live dictation first.
+
+Choose **Typst handout** on a nonempty math notebook to save a local `.typ` source file. Compile it with `typst compile practice.typ` for a printable worksheet followed by your own solution on a separate page. It preserves source notation as text. Review the key before sharing. Long questions or many lines can span pages.
+
+MathLive edits notation. The local evaluator handles a subset of scalar math and units. A calculation does not verify the reasoning or prove an identity. Graphs sample the last six defined functions from −10 to 10 at intervals of 0.1. They can miss features between samples. The motion view remains available for physical quantities. Traces, sliders and local status labels stay out of submitted work.
+
 ## Providers and models
 
 Open **Settings → Providers** to connect an account, add an API key or change dictation. The links at the top jump to each group. In a small window, switch sections in the title bar. **Settings → Agent** shows the Strong, Cheap and Vision roles and what each one does.
@@ -56,9 +79,9 @@ In a live lesson, **F6** moves between groups of controls. **Shift+F6** goes bac
 
 ## The notebook
 
-Keep speaking through stutters. Chimplearn cleans up brief repeats, interrupted syllables and hesitations like “um” in finished speech. “Five times, times thirty-two” gives 160. Say **“literal”** first to keep the words exactly as recognized. Repeated numbers and signs stay in place because changing them can change the answer.
+Keep speaking through stutters. Chimplearn cleans up brief repeats, interrupted syllables and hesitations like “um” in finished speech. With the calculator on, “five times, times thirty-two” gives 160. Say **“literal”** first to keep the words exactly as recognized. Repeated numbers and signs stay in place because changing them can change the answer.
 
-For a long equation, pause wherever you need to. An ellipsis means the line is still open. A pause can show an interim result after three seconds. You can still extend it later, even after stopping and restarting the mic. **“End equation”** finishes it immediately and **“new line”** starts a separate step. Simple calculations like “five times thirty-two” show the result immediately.
+For a long equation, pause wherever you need to. An ellipsis means the line is still open. A pause can show an interim result after three seconds. You can still extend it later, even after stopping and restarting the mic. **“End equation”** finishes it immediately and **“new line”** starts a separate step. When enabled, the calculator handles simple expressions like “five times thirty-two” immediately.
 
 Type an expression in your answer, or click a line number to select the original words in the editor. The pencil opens all your lines. The preview updates while you type. Try `sqrt((3cos(30°))^2 + (3sin(30°))^2)`. The original text stays editable and the formatted work goes to the tutor when you submit. **Clear** empties the draft and **Undo** restores it.
 
@@ -123,7 +146,7 @@ The same example works in separate steps. Pause briefly between each one so the 
 
 When your written or spoken values define a motion graph, **Graph my motion** opens it in Study. Use **Esc** to return to the notebook. If the measurements conflict or units are missing, **Check motion units and values** opens the warning instead.
 
-You can also give the equation first. Try “Acceleration equals final velocity minus initial velocity all over time.” Then provide the values. A unique supported result appears automatically. For ambiguous givens such as mass and velocity, specify “Calculate momentum” or “Find kinetic energy”.
+You can also give the equation first. Try “Acceleration equals final velocity minus initial velocity all over time.” Then provide the values. With the calculator on, a unique supported result appears automatically. For ambiguous givens such as mass and velocity, specify “Calculate momentum” or “Find kinetic energy”.
 
 An **Inferred · preview only** line stays out of your answer until you ask for it. Say **“Include calculation”** or use the button on the line to calculate it again from the givens and add it to your work. **“Undo”** removes that step. A **Calculated** label identifies a local substitution. **Model edit · check this line** marks changes from the draft editor while you work. Read those lines before sending. You can undo an edit too.
 

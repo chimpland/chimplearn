@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Bookmark, ChevronDown, ChevronRight, PencilLine, AlertCircle } from "lucide-react";
 import { motionAt, type MotionGraph, type formatVoiceWork } from "@/src/core";
 import type { Sheet } from "./voice-field";
+import { FunctionPlot } from "./voice-plot";
 import { PathText } from "./file-path-chip";
 import { revealInAnswer } from "./answer-navigation";
 
@@ -203,6 +204,7 @@ export function VoiceNotebook({ work, modelLines, value, partial, location, empt
 					</div>
 				</div>;
 			})}
+			{work?.curves?.length ? <FunctionPlot curves={work.curves}/> : null}
 			{!rows.length && !partial && <div className="voice-empty">{empty}</div>}
 			{partial && <div className="voice-partial" aria-live="off">{partial}</div>}
 		</div>

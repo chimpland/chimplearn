@@ -2,8 +2,9 @@
 
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DOMAttributes, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUpRight, AudioLines, Check, CircleHelp, Keyboard, Mic, PencilLine, Redo2, Square, Undo2, X } from "lucide-react";
+import { Calculator, Sigma, ArrowUpRight, AudioLines, Check, CircleHelp, Keyboard, Mic, PencilLine, Redo2, Square, Undo2, X } from "lucide-react";
 import { formatVoiceWork, joinVoiceMath } from "@/src/core";
+import { WorkRows } from "./voice-rows";
 import { PathText } from "./file-path-chip";
 import { StudyContext, StudyLauncher } from "./study/context";
 import { EquationPreview, MotionLink, NotebookExample, VoiceNotebook } from "./voice-notebook";
@@ -78,7 +79,8 @@ export function useAnswerEdit() {
 		onFocusCapture(event) {
 			const target = event.target;
 			focusedControl.current = target;
-			setHint(target.matches(".voice-source") ? "↵ newline"
+			setHint(target.closest(".cl-rows") ? "↵ equation · ⇧↵ reason"
+				: target.matches(".voice-source") ? "↵ newline"
 				: target.matches(".voice-keyboard input") ? "↵ applies command"
 				: target.closest("[data-voice-field] button") ? "↵ activates" : undefined);
 		},
@@ -94,6 +96,8 @@ export function useAnswerEdit() {
 }
 
 export type Sheet = {
+	original?: Sheet;
+	notes?: ReadonlySet<number>;
 	lines: string[];
 	markdown: string;
 	work?: ReturnType<typeof formatVoiceWork>;
@@ -104,10 +108,10 @@ function manual(text: string): Sheet {
 	return { lines: text ? text.split("\n") : [], markdown: text };
 }
 
-export function makeVoiceSheet(lines: string[], composing = false): Sheet {
+export function makeVoiceSheet(lines: string[], composing = false, notes?: ReadonlySet<number>): Sheet {
 	if (!lines.length) return manual("");
 	try {
-		const work = formatVoiceWork(lines, { joinAcrossLines: false, composing });
+		const work = formatVoiceWork(lines, { joinAcrossLines: false, composing, notes });
 		const markdown = work.steps.filter(step => !step.inferred).map(step => step.markdown).join("\n\n");
 		if (markdown.trim()) return { lines, markdown, work };
 	} catch { /* Malformed expressions always stay available as speech. */ }
@@ -116,20 +120,24 @@ export function makeVoiceSheet(lines: string[], composing = false): Sheet {
 
 /** Keep the keyboard buffer independent of rendered LaTeX. Replacing the
  * contenteditable text on a match would move the caret on every keystroke. */
-export function typedSheet(text: string): Sheet {
+export function typedSheet(text: string, notes?: ReadonlySet<number>): Sheet {
 	if (!text.trim() || text.length > 32_000 || !/[0-9=+*/×÷−^√²³°-]|\b[mvpk]_|\b(?:sub(?:script)?|equals?|squared|cubed|times|plus|minus|over|divided|root|sin|cos|tan|is)\b/i.test(text)
 		|| /(^|\n)\s*(?:~~~|\x60{3})/m.test(text)) return manual(text);
 	const lines = text.split("\n");
 	if (lines.length > 500 || lines.some(line => line.length > 2000)) return manual(text);
-	const sheet = makeVoiceSheet(lines);
+	const sheet = makeVoiceSheet(lines, false, notes);
 	const work = sheet.work;
 	if (!work) return manual(text);
-	const matched = new Set(work.steps.flatMap(step => step.line !== undefined && step.kind !== "text" &&
+	return { lines, notes, work, markdown: formatTyped(lines, work.steps) };
+}
+
+function formatTyped(lines: string[], steps: NonNullable<Sheet["work"]>["steps"]) {
+	const matched = new Set(steps.flatMap(step => step.line !== undefined && step.kind !== "text" &&
 		!lines[step.line]!.includes("$") ? [step.line] : []));
-	if (!matched.size) return manual(text);
+	if (!matched.size) return lines.join("\n");
 	const formatted = new Map<number, string[]>();
 	let index = 0;
-	for (const step of work.steps) {
+	for (const step of steps) {
 		if (step.inferred) continue;
 		if (step.line !== undefined) index = step.line;
 		if (!matched.has(index)) continue;
@@ -137,7 +145,37 @@ export function typedSheet(text: string): Sheet {
 		formatted.get(index)!.push(step.markdown);
 	}
 	const markdown = lines.map((line, i) => formatted.get(i)?.join("\n\n") ?? line).join("\n");
-	return { lines, work, markdown };
+	return markdown;
+}
+
+// Keep the original for an explicit calculator request. Generated steps,
+// derived variables and plots must not leak into the unaided answer.
+export function unaided(sheet: Sheet): Sheet {
+	const { work, lines } = sheet;
+	if (!work || sheet.original) return sheet;
+	const derived = new Set<number>();
+	let line = 0;
+	const steps: typeof work.steps = [];
+	for (const step of work.steps) {
+		if (step.line !== undefined) line = step.line;
+		if (step.inferred) continue;
+		// References like “distance equals this” can otherwise reveal a
+		// previous hidden result through a seemingly ordinary assignment.
+		const reference = derived.size && /\b(?:this|that|ans|previous result|last result)\b/i.test(lines[line] ?? "");
+		if (step.kind !== "calculation" && !reference) {
+			steps.push(step);
+			continue;
+		}
+		derived.add(line);
+		if (step.line !== undefined && steps.at(-1)?.line !== line) {
+			steps.push({ kind: step.kind === "text" ? "text" : "math", line, markdown: lines[line] ?? "" });
+		}
+	}
+	// A solved unknown can point back to the original equation, even when
+	// its numeric value came from a calculation several lines later.
+	const givens = new Map(steps.filter(step => step.kind === "math").map(step => [step.line, step.markdown]));
+	const variables = work.variables.filter(v => !derived.has(v.line) && givens.get(v.line)?.includes(v.label + " = " + v.value));
+	return { ...sheet, original: sheet, work: { steps, variables }, markdown: derived.size ? formatTyped(lines, steps) : sheet.markdown };
 }
 
 export function VoiceField(props: Props) {
@@ -208,6 +246,7 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 		}).catch(() => { if (!controller.signal.aborted) setLessonStatus("failed"); });
 		return () => controller.abort();
 	}, [canResume, readAttempt]);
+	const calculator = useRef(false);
 	// The parent submits Markdown. A return from the sample must restore
 	// the editable original and its preview, including unsent math.
 	const opening = useContext(OpeningSheet);
@@ -238,6 +277,7 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 	const [notice, setNotice] = useState("");
 	const [expanded, setExpanded] = useState(false);
 	const [help, setHelp] = useState(false);
+	const [rows, setRows] = useState(false);
 	const [source, setSource] = useState(false);
 	const [keyboard, setKeyboard] = useState(false);
 	const focusRequest = useRef<"source" | "command" | number | null>(null);
@@ -254,6 +294,7 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 	const [confirmation, setConfirmation] = useState(false);
 	const confirmRef = useRef<{ sheet: Sheet; version?: string; until: number } | null>(null);
 	const topic = kind === "topic";
+	const instant = kind === "answer" || kind === "choice" || kind === "practice";
 	const standalone = topic || kind === "message";
 	const label = topic ? "Start session" : kind === "message" ? "Send" : "Submit answer";
 	const command = topic ? "Start session" : kind === "message" ? "Send message" : "Submit answer";
@@ -294,6 +335,9 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 			const retained = new Set([...old.modelLines].map(index=>old.lines[index]));
 			next = {...next,modelLines:new Set(next.lines.flatMap((line,index)=>retained.has(line) ? [index] : []))};
 		}
+		if (instant) {
+			next = calculator.current ? next.original ?? next : unaided(next);
+		}
 		const variables = next.work?.variables ?? [];
 		if (JSON.stringify(variables) !== JSON.stringify(old.work?.variables ?? [])) {
 			remember(variables.map(({ label, value }) => "$" + label + " = " + value + "$"));
@@ -310,6 +354,13 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 		setExpanded(open);
 		if (sourceSheet) sourceSheet.current = next;
 		onChange(next.markdown);
+	}
+
+	function setCalculator(enabled: boolean) {
+		const before = current.current;
+		calculator.current = enabled;
+		commit(before.original ?? { ...before }, false, visible);
+		if (lastSpoken.current?.sheet === before) lastSpoken.current.sheet = current.current;
 	}
 
 	function typeNative(raw: string) {
@@ -353,13 +404,14 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 		cancelModel();
 		disarm();
 		setLocation(undefined);
+		calculator.current = false;
 		const next = sourceSheet?.current?.markdown === value ? sourceSheet.current : manual(value);
 		current.current = next;
 		setSheet(next);
 		undo.current = [];
 		redo.current = [];
 		setNotice("");
-		if (!value) { setExpanded(false); setSource(false); }
+		if (!value) { setRows(false); setExpanded(false); setSource(false); }
 	}, [value, sourceSheet]);
 	useLayoutEffect(() => {
 		disarm();
@@ -479,6 +531,10 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 		if (source !== "history") study?.caption("");
 		if (!text) return;
 		if (source !== "history" && !paused.current && !study?.view && eligible()) {
+			if (instant && /^calculator (on|off)[.!?]*$/i.test(text)) {
+				if (!model.current && !instructionNext.current) setCalculator(/on[.!?]*$/i.test(text));
+				return;
+			}
 			if (/^(?:include|add|use) (?:the |this )?(?:inferred )?calculation[!.]*$/i.test(text)) {
 				if (model.current || instructionNext.current) return;
 				disarm();
@@ -746,6 +802,7 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 		if (dictated) next = next.map(line => spokenAngles(line, questionText));
 		const lines = [...(joined ? previous.lines.slice(0, -1) : previous.lines), ...next];
 		const open = dictated && !terminalBreak;
+		if (instant && /^(?:calculate|compute|solve for)\s/i.test(text)) calculator.current = true;
 		commit(makeVoiceSheet(lines, open), !joined);
 		if (open) lastSpoken.current = { sheet: current.current, raw: last };
 	}
@@ -789,12 +846,14 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 	// The lab and desk can only insert literal material into this editor.
 	// Neither OCR nor a generated formula can execute a speech command.
 	const [graphSource] = useState(()=>Symbol("notebook"));
+	// The separate Study room graph is itself an explicit request.
+	const motion = (sheet.original ?? sheet).work?.motion;
 	useLayoutEffect(()=>{
 		const report = study?.project;
-		if (!report || !sheet.work?.motion) return;
-		report(graphSource,sheet.work.motion);
+		if (!report || !motion) return;
+		report(graphSource,motion);
 		return ()=>report(graphSource,undefined);
-	},[graphSource,sheet.work?.motion,study?.project]);
+	},[graphSource,motion,study?.project]);
 	const latestInsert = useRef<(text:string)=>boolean>(()=>false);
 	useLayoutEffect(()=>{
 		latestInsert.current = text => {
@@ -825,7 +884,11 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 	const speechSource = recorder.speechSource === "mac" ? "Mac" : "Cloud";
 	const micAction = capturing ? "Stop mic" : "Start mic";
 	const micLabel = micAction + (speechSource === "Mac" ? " · On this Mac" : " · Deepgram cloud");
-	const instant = kind === "answer" || kind === "choice" || kind === "practice";
+	const math = sheet.original?.work ?? sheet.work;
+	const calcButton = instant && (calculator.current || math?.steps.some(s => s.kind !== "text" || s.composing) || math?.curves?.length || math?.motion)
+		? <button type="button" className="cl-calc" aria-label="Calculator" aria-pressed={calculator.current}
+			disabled={editing} title={calculator.current ? "Hide calculations and remove generated results" : "Calculate this draft and include results in your work"}
+			onClick={() => setCalculator(!calculator.current)}>{visible ? <Calculator/> : calculator.current ? "Calculator on" : "Calculate"}</button> : null;
 	const exampleId = useId();
 	const example = instant && !playing && !value && !partial && !request && !saved.length && !notice && !help && !editing;
 	const graphLink = study && study.view !== "motion" && sheet.work?.motion &&
@@ -853,9 +916,10 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 				<button type="button" className="voice-launch" onClick={recorder.toggle} disabled={recorder.blocked}>
 					<Mic size={19}/> Start talking
 				</button>
-				<StudyLauncher/>
 			</div>
 		</div>}
+		{instant && !visible && <button type="button" className="cl-math-open" title="Show your work" aria-label="Open math notebook"
+			onClick={() => { setExpanded(true); setRows(true); setSource(false); }}><Sigma size={16}/></button>}
 		{instant && !visible && <button type="button" className="voice-start-answer"
 			disabled={recorder.blocked || recorder.active} title={micLabel} aria-label={micLabel}
 			onClick={() => { if (eligible()) recorder.toggle(); }}><Mic size={15} aria-hidden/><span>Dictate</span></button>}
@@ -867,6 +931,9 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 				<button type="button" title="Undo" aria-label="Undo" disabled={!undo.current.length} onClick={() => receive("undo", "history")}><Undo2 /></button>
 				<button type="button" title="Redo" aria-label="Redo" disabled={!redo.current.length} onClick={() => receive("redo", "history")}><Redo2 /></button>
 				<button type="button" className="voice-clear" disabled={!sheet.markdown && !request} onClick={clearWork}>Clear</button>
+				{visible && calcButton}
+				{instant && <button type="button" aria-label="Math notebook" aria-pressed={rows && !source} title="Math notebook"
+					onClick={() => { setRows(!rows || source); setSource(false); }}><Sigma/></button>}
 				<button type="button" aria-label="Edit spoken lines" aria-pressed={source} title="Edit spoken lines" onClick={() => {
 					disarm();
 					if (!source) focusRequest.current = "source";
@@ -879,7 +946,7 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 				<button type="button" aria-label="Voice commands" aria-expanded={help} title="Voice commands" onClick={() => setHelp(!help)}><CircleHelp /></button>
 				{!recorder.active && <button type="button" aria-label="Return to typing" title="Return to typing" onClick={() => {
 					disarm(); cancelModel();
-					setHelp(false); setNotice(""); setExpanded(false); setKeyboard(false); setSource(false);
+					setHelp(false); setNotice(""); setRows(false); setExpanded(false); setKeyboard(false); setSource(false);
 				}}><X /></button>}
 			</div>
 
@@ -891,7 +958,7 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 					<dt>Paper</dt><dd>“Watch my work”, then “add line mass equals five kilograms” and “quiz me on this page”. The camera starts off.</dd>
 					<dt>Learning map</dt><dd>“Show my learning map”, “challenge my weakest topic”, “challenge topic two” or “back to map”.</dd>
 					<dt>Teach back</dt><dd>“Teach the chimp about tides.” Explain in your own words, then say “your turn” for a local question.</dd>
-					<dt>Calculate</dt><dd>“5 times 32” or “Calculate acceleration.”</dd>
+					<dt>Calculate</dt><dd>{instant && "Say “calculator on” or “calculator off” for this answer. "}“5 times 32” or “Calculate acceleration.”</dd>
 					<dt>Preview</dt><dd>“Include calculation” adds an inferred step to your answer. Say “undo” to take it back.</dd>
 					<dt>Subscripts</dt><dd>Say “A’s mass times A’s initial x velocity” or “M sub A times V sub A x initial.” Say “V sub B y final” for the other component.</dd>
 					<dt>Long equations</dt><dd>Pause as long as you need. Continue with “times”, “plus” or “minus”. Say “new line” to start a separate step.</dd>
@@ -921,6 +988,10 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 				onKeyDown={event => { if (event.key === "Enter") event.stopPropagation(); }}
 				onChange={event => commit(makeVoiceSheet(event.target.value.split("\n")))} />
 				<EquationPreview sheet={sheet} bookmarks={instant}/></>
+			: rows && !capturing ? <WorkRows calculator={calculator.current} question={questionText} {...sheet} change={(lines, notes, history) => {
+				lastSpoken.current = null;
+				commit({ ...typedSheet(lines.join("\n"), notes), lines, notes }, history);
+			}}/>
 			: <VoiceNotebook work={sheet.work} modelLines={sheet.modelLines} value={value} location={location} partial={partial} onLocate={locate}
 				showExample={example}
 				onInclude={editing || playing || partial || paused.current ? undefined : () => receive("Include calculation")}
@@ -940,7 +1011,7 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 					}}/>
 				<button type="button" disabled={!request.trim()} onClick={sendTyped}>Apply</button>
 			</div>}
-			{keyboard && request && <EquationPreview sheet={preview}/>}
+			{keyboard && request && <EquationPreview sheet={instant && !calculator.current ? unaided(preview) : preview}/>}
 			{notice && <div className="voice-notice" role="status">{notice}{editing && <button type="button" onClick={() => receive("cancel")}>Cancel</button>}</div>}
 
 			<div className={instant ? "voice-transport" : undefined}>
@@ -967,6 +1038,7 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 				<button type="button" aria-label="Type a command" title="Type a command" onClick={() => { focusRequest.current = "command"; setKeyboard(true); }}>
 					<Keyboard size={16} aria-hidden/><span>Type a command</span>
 				</button>
+				<StudyLauncher/>
 			</div>}
 		</div>}
 		{topicActions}
@@ -976,7 +1048,7 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 			{typeof children === "function" ? children({
 				value: sheet.markdown === value ? sheet.lines.join("\n") : value, onValueChange: typeNative,
 				...(instant && {
-					placeholder: kind === "choice" ? "Explain your choice in words or equations." : "Show your work. Calculations update as you go.",
+					placeholder: kind === "choice" ? "Explain your choice in words or equations." : "Show your work.",
 					"aria-label": fieldLabel,
 					"aria-describedby": example && !visible ? exampleId : undefined,
 				}),
@@ -987,6 +1059,7 @@ function VoiceEditor({ voice, kind, fieldLabel, freeResponse, questionText, choi
 					{instant && graphLink}
 					{undo.current.length > 0 && <button type="button" onClick={() => receive("undo", "history")}>Undo</button>}
 					{redo.current.length > 0 && <button type="button" onClick={() => receive("redo", "history")}>Redo</button>}
+					{calcButton}
 					{value && <button type="button" onClick={clearWork}>Clear</button>}
 				</div>}
 		</div>

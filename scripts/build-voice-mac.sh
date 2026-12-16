@@ -29,8 +29,14 @@ cp "$root/tests/fixtures/scanned-ccitt.pdf" tests/fixtures/
 node scripts/smoke-server.mjs --isolated --study
 xcrun swiftc -parse-as-library -O -target arm64-apple-macosx26.0 native/VoiceTranscriber.swift -o dist/VoiceTranscriber
 xcrun swiftc -parse-as-library -O -target arm64-apple-macosx26.0 native/StudyPage.swift -o dist/StudyPage
+rm tests/fixtures/scanned-ccitt.pdf
+rmdir tests/fixtures tests
 node scripts/package-voice-mac.mjs
 app="dist/voice/mac-arm64/Chimplearn.app"
+if [[ -e "$app/Contents/Resources/server/standalone/tests" ]]; then
+    echo "Unexpected tests in packaged server" >&2
+    exit 1
+fi
 codesign --verify --deep --strict "$app"
 mkdir -p "$root/dist"
 out="$(mktemp -d "$root/dist/voice.XXXXXX")"

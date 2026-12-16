@@ -42,6 +42,8 @@ You can continue at the same place in your draft.
 Surface-specific actions require their surface to be mounted. Bare shortcuts
 such as **?** and **F2** do not fire while typing; modifier shortcuts still do.
 
+**Mod+/** hides or reopens the current built-in question or practice problem in place. Use it while typing to read earlier text, then return to the same field and selection. During live dictation, stop the mic first. The previous Mod+Shift+Period shortcut still works. Both leave companion panels and dialogs alone.
+
 In an active chat, **Mod+Y** also toggles Why from the composer. **Mod+Shift+Z**
 redoes a composer edit. Rebinding Why frees **Mod+Y** for composer redo.
 

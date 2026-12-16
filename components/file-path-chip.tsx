@@ -10,8 +10,9 @@ import {
 	FileVideo,
 	Folder,
 } from "lucide-react";
-import katex from "katex";
-import { filePathLabel, isDirectoryReference, parseComposerTokens, readContentSpans } from "@/src/core";
+import { LearnerMath } from "./voice-math-text";
+export { LearnerMath };
+import { filePathLabel, isDirectoryReference, parseComposerTokens } from "@/src/core";
 import { CitationChip } from "./citation-chip";
 
 function fileIcon(label: string) {
@@ -49,23 +50,6 @@ export function FilePathChip({ path, contentEditable, className }: FilePathChipP
 			<span className="min-w-0 truncate">{label}</span>
 		</span>
 	);
-}
-
-/** Parse math alone. Prose, URLs and HTML remain literal learner text. */
-export function LearnerMath({ text }: { text: string }) {
-	if (!text.includes("$") && !text.includes("\\(") && !text.includes("\\[")) return text;
-	return <>{readContentSpans(text).map((span, index) => {
-		if (span.kind !== "math" || !span.body.trim() || span.body.length > 4000) return span.raw;
-		try {
-			const formula = span.body.includes("\\frac") ? "\\displaystyle " + span.body : span.body;
-			const html = katex.renderToString(formula, {
-				displayMode: span.display, trust: false, throwOnError: true,
-				maxExpand: 250, maxSize: 12, strict: "ignore",
-			});
-			return <span key={index} className="voice-equation" data-tex={span.body}
-				dangerouslySetInnerHTML={{ __html: html }} />;
-		} catch { return span.raw; }
-	})}</>;
 }
 
 /** Preserve quoted file paths and citations alongside learner-authored math. */

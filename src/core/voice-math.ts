@@ -17,6 +17,7 @@ import { vectorExpression, vectorTarget } from "./voice-math/vectors.ts";
 import {
 	checkAssignment, inferUniquePhysicsTarget, matchesQuantityName, solveBalance, solveEquationForUnknown, solveRequestedPhysicsTarget, withQuantityName,
 } from "./voice-math/physics.ts";
+import { sampleCurves } from "./voice-math/curves.ts";
 import { motionGraph } from "./voice-math/graph.ts";
 import { getExpectedVarDims } from "./voice-math/lexicon.ts";
 import { DIM_VELOCITY, formatDimensionPlain, formatQuantityLatex, sameDimension } from "./voice-math/units.ts";
@@ -567,7 +568,7 @@ function unfinishedPreview(raw: string): string | undefined {
 
 /** Pure spoken math formatter. A live editor owns its explicit line breaks
  * and can briefly defer calculations while the last equation is growing. */
-export function formatVoiceWork(lines: readonly string[], options: { joinAcrossLines?: boolean; composing?: boolean } = {}): VoiceWorkResult {
+export function formatVoiceWork(lines: readonly string[], options: { joinAcrossLines?: boolean; composing?: boolean; notes?: ReadonlySet<number> } = {}): VoiceWorkResult {
 	const steps: VoiceWorkStep[] = [];
 	const env = new Map<string, Quantity>();
 	const funcs = new Map<string, FunctionDef>();
@@ -597,7 +598,7 @@ export function formatVoiceWork(lines: readonly string[], options: { joinAcrossL
 		boundedLines.push({ text: line, line: lineIndex });
 	}
 
-	const context = motionContext(boundedLines);
+	const context = motionContext(options.notes ? boundedLines.filter(row => !options.notes!.has(row.line)) : boundedLines);
 	const getKnownVars = (): ReadonlySet<string> => new Set(env.keys());
 	const getKnownFuncs = (): ReadonlySet<string> => {
 		const set = new Set<string>(funcs.keys());
@@ -1811,6 +1812,10 @@ export function formatVoiceWork(lines: readonly string[], options: { joinAcrossL
 		const trimmed = entry.text.trim();
 		if (!trimmed) continue;
 		const sourceLine = entry.line;
+		if (options.notes?.has(sourceLine)) {
+			steps.push({ markdown: entry.text, kind: "text", line: sourceLine });
+			continue;
+		}
 
 		// Preserve already-formatted math lines verbatim (and softly extract simple assignments/equations)
 		if (containsFormattedMath(trimmed)) {
@@ -2050,5 +2055,5 @@ export function formatVoiceWork(lines: readonly string[], options: { joinAcrossL
 		return { steps, variables };
 	}
 	const motion = motionGraph(graphInputs);
-	return { steps, variables, ...(motion ? {motion} : {}), ...(finalResult !== undefined ? {result:finalResult} : {}) };
+	return { steps, variables, ...(funcs.size ? { curves: sampleCurves(env, getFnContext()) } : {}), ...(motion ? {motion} : {}), ...(finalResult !== undefined ? {result:finalResult} : {}) };
 }

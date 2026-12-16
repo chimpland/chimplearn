@@ -1,3 +1,4 @@
+import { answerDockWidth, answerWorkspaceWidth, answerSpace } from "../components/answer-width.ts";
 import React, { act } from "react";
 (globalThis as Record<string, unknown>).React = React;
 import assert from "node:assert/strict";
@@ -9,8 +10,6 @@ import {
 	CONFIDENCE_ROW_PAD,
 	QUESTION_COLUMN_PAD,
 	STACKED_AREA_PAD,
-	answerDockWidth,
-	answerWorkspaceWidth,
 	createQuestionProbe,
 	dockContainerMax,
 	layoutFontKey,
@@ -22,12 +21,14 @@ import {
 import type { AskToolInput, QuizToolInput } from "../src/core/question-core.ts";
 
 test("side-by-side work follows the available lesson width and respects text zoom", () => {
+	assert.deepEqual(answerSpace(16, 1100, 252), { width: 832, offset: 118 });
+	assert.deepEqual(answerSpace(16, 1024, 252), { width: 1008, offset: 0 });
 	assert.equal(answerWorkspaceWidth(16, 0), null);
-	assert.equal(answerWorkspaceWidth(16, 975), null);
+	assert.equal(answerWorkspaceWidth(16, 815), null);
 	assert.equal(answerWorkspaceWidth(16, 976), 960);
 	assert.equal(answerWorkspaceWidth(16, 1296), 1280);
 	assert.equal(answerWorkspaceWidth(16, 2400), 1472);
-	assert.equal(answerWorkspaceWidth(20, 1200), null);
+	assert.equal(answerWorkspaceWidth(20, 1019), null);
 	assert.equal(answerWorkspaceWidth(20, 1240), 1220);
 });
 
@@ -366,7 +367,7 @@ test("fonts that finish loading with nothing new — or fail — still complete 
 
 test("expanded answers gain four rem where the window and transcript allow it", () => {
 	assert.equal(answerDockWidth(16, 1200, null), 800);
-	assert.equal(answerDockWidth(20, 1200, null), 1000);
+	assert.equal(answerDockWidth(20, 1019, null), 1000);
 	assert.equal(answerDockWidth(16, 1200, { kind: "columns", width: 840, question: 440, answer: 400, height: 300, binding: false }), 938);
 	assert.equal(answerDockWidth(16, 910, { kind: "stacked", width: 860, binding: true }), 910);
 	assert.equal(answerDockWidth(16, dockContainerMax(1200, 16, 48), null), 768);

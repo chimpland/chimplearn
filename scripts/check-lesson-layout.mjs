@@ -32,6 +32,7 @@ const { outputFiles } = await build({
 		import {StudyRoom} from "./components/study/studio";
 		import {blankProgress} from "./components/study/data";
 		import {LessonOutline, ReadingSwitch, useLessonReader} from "./components/lesson-reader";
+		import {lessonComponents} from "./components/lesson-terms";
 		import {TopBar} from "./components/top-bar";
 		import {PhaseChip} from "./components/phase-divider";
 		import {MessageResponse} from "./components/ai-elements/message";
@@ -62,9 +63,9 @@ const { outputFiles } = await build({
 		window.partial = line => editor.partial(line);
 		const lesson = [
 			"# Following momentum through a collision",
-			"Two carts bump into one another. During the collision, the first cart slows, and the second cart speeds up. Where did the first cart’s momentum go?",
+			"Consider **momentum**. Two carts bump into one another. During the collision, the first cart slows, and the second cart speeds up. Where did the first cart’s momentum go?",
 			"## Choose the system",
-			"Treat both carts as one system. The push from one cart on the other is internal. Each cart’s momentum can change even as the total stays fixed.",
+			"Treat both carts as one system. The push from one cart on the other is internal. Each cart’s **momentum** can change even as the total stays fixed.",
 			"> [!IMPORTANT]\n> **Check the units.** A velocity component becomes momentum only after you multiply it by the mass.",
 			"## Work along one axis",
 			"Take right as positive. The first cart has mass $2\\,\\text{kg}$ and moves at $3\\,\\text{m/s}$. The other cart has mass $1\\,\\text{kg}$ and starts at rest.",
@@ -88,6 +89,7 @@ const { outputFiles } = await build({
 			context.current = {scrollRef:{current:viewport}, stopScroll(){}};
 			const reader = useLessonReader("lesson", null, viewport, context);
 			window.view = change;
+			window.draft = value;
 			window.listen = () => set(true);
 			window.startCase = (name, live) => { change("case-"+name); set(live); };
 			const stop = () => { editor?.end(); set(false); };
@@ -120,10 +122,10 @@ const { outputFiles } = await build({
 						<VoiceField kind="topic" value={value} onChange={write} onResume={url=>window.calls.opened=url} onSubmit={submit}
 							modeSwitch={<LessonModeSwitch mode={mode} onChange={setMode} disabled={false}/>}
 							composerControls={<div data-testid="stats-bar" className="flex justify-end px-3 pt-2 text-xs text-muted-foreground">Model</div>}>
-							<form data-attachment-composer="" className="flex items-end gap-1.5 rounded-2xl border bg-card p-1.5">
-								<input className="lh-input min-w-0 flex-1 px-2.5 py-2" placeholder="What do you want to learn?"/>
+							{draft => <form data-attachment-composer="" className="flex items-end gap-1.5 rounded-2xl border bg-card p-1.5">
+								<input value={draft.value} onChange={e => draft.onValueChange(e.target.value)} className="lh-input min-w-0 flex-1 px-2.5 py-2" placeholder="What do you want to learn?"/>
 								<button className="size-10 rounded-md bg-primary text-primary-foreground" disabled>↵</button>
-							</form>
+							</form>}
 						</VoiceField>
 					</div></div> : view==="read" ? <main data-session-surface="" data-reading-view={reader.reading || undefined}>
 						<TopBar sidebarToggle={false} companionReveal={<span hidden data-right-panel-reveal=""/>}>
@@ -133,7 +135,7 @@ const { outputFiles } = await build({
 						<div className="relative" style={{height:"calc(100dvh - 60px)"}}>
 							<div ref={setViewport} className="h-full overflow-y-auto" id="transcript">
 								<div className="lh-transcript-column mx-auto w-full px-6 pt-4">
-									<div className="lh-source-passage"><MessageResponse>{lesson}</MessageResponse></div>
+									<div className="lh-source-passage"><MessageResponse components={lessonComponents()}>{lesson}</MessageResponse></div>
 									<div style={{height:"80vh"}}/>
 								</div>
 							</div>
@@ -204,6 +206,11 @@ try {
 		}
 	}
 	assert.equal(await page.evaluate(()=>window.calls.starts),0);
+	await page.evaluate(()=>window.theme("chimpland-paper"));
+	await size(1024,768);
+	assert.equal(await page.$(".cl-short"), null);
+	assert.ok(await page.$(".voice-source-picker .study-launch"));
+	assert.equal(await page.evaluate(()=>window.calls.sends+window.calls.requests), 0);
 	await size(320,568);
 	await page.evaluate(()=>document.documentElement.style.fontSize="24px");
 	await page.click('.voice-source-picker button:not([data-testid="open-sample"])');
@@ -231,6 +238,13 @@ try {
 		assert.ok(await page.$('[data-testid="md-callout"]'));
 		assert.ok(await page.$(".katex-display"));
 		await snap("reader-"+theme);
+		assert.equal(await page.$$eval(".cl-term", nodes=>nodes.length),1);
+		assert.equal(await page.$eval(".cl-term", node=>node.closest("p").textContent.startsWith("Consider")),true);
+		await page.hover(".cl-term");
+		await page.waitForSelector('[role="tooltip"]');
+		await page.focus(".cl-term");
+		await page.keyboard.press("Escape");
+		await page.waitForSelector('[role="tooltip"]', {hidden:true});
 		await size(430,710);
 		await page.waitForSelector(".lesson-outline", {hidden:true});
 		assert.equal(await page.$eval("#transcript", el=>el.scrollWidth<=el.clientWidth+1),true);
@@ -398,6 +412,54 @@ try {
 		},{kind,live,theme,prose});
 		await wait(); await wait();
 	};
+	await answer("parts",false,1100,720);
+	await page.click(".cl-math-open");
+	await page.waitForSelector("math-field");
+	await page.click("math-field");
+	await page.waitForFunction(() => document.activeElement.tagName === "MATH-FIELD");
+	await page.keyboard.type("b=3");
+	assert.equal(await page.$('[aria-label="Vary b"]'),null);
+	await page.keyboard.press("Enter");
+	await page.waitForSelector('[aria-label="Equation 2"]');
+	await page.waitForFunction(() => document.activeElement.getAttribute("aria-label") === "Equation 2");
+	await page.keyboard.type("f(x)=b*x");
+	assert.equal(await page.$(".cl-plot output"),null);
+	await page.waitForSelector(".cl-calc");
+	await page.click(".cl-calc");
+	await page.waitForSelector(".cl-plot output");
+	await page.focus(".cl-plot input");
+	await page.keyboard.press("ArrowRight");
+	await wait();
+	assert.match(await page.$eval(".cl-plot output",el=>el.textContent), /0.3/);
+	await page.focus('[aria-label="Vary b"]');
+	await page.keyboard.press("Home");
+	await wait();
+	assert.match(await page.$eval(".cl-plot output",el=>el.textContent), /-0.6/);
+	await page.click(".cl-insert button:nth-child(2)");
+	await page.keyboard.type("The slope changed sign.");
+	await snap("function-trace");
+	const toggleAnswer = async (legacy = false) => {
+		await page.keyboard.down("Control");
+		if (legacy) await page.keyboard.down("Shift");
+		await page.keyboard.press(legacy ? "Period" : "Slash");
+		if (legacy) await page.keyboard.up("Shift");
+		await page.keyboard.up("Control");
+		await wait();
+	};
+	await page.keyboard.press("Slash");
+	assert.equal(await page.evaluate(()=>document.activeElement.value), "The slope changed sign./");
+	await page.keyboard.press("Backspace");
+	await page.evaluate(()=>document.activeElement.setSelectionRange(4,9));
+	await toggleAnswer();
+	await page.waitForSelector('[data-testid="question-dock-bar"]',{visible:true,timeout:2000});
+	await toggleAnswer();
+	assert.deepEqual(await page.evaluate(()=>[document.activeElement.value,document.activeElement.selectionStart,document.activeElement.selectionEnd]),["The slope changed sign.",4,9]);
+	await page.click("math-field");
+	await page.waitForFunction(() => document.activeElement.tagName === "MATH-FIELD");
+	await toggleAnswer(true);
+	await toggleAnswer();
+	assert.equal(await page.evaluate(()=>document.activeElement.tagName),"MATH-FIELD");
+	assert.equal(await page.evaluate(()=>window.calls.sends), 0);
 	await answer("practice",false,1152,720,"chimpland");
 	await page.waitForSelector(".voice-native .notebook-example-line", {visible:true});
 	await snap("notebook-dark");
@@ -406,14 +468,24 @@ try {
 	await page.keyboard.sendCharacter("x = 5\nx × 32");
 	await wait();
 	assert.equal(await page.$(".notebook-example"),null);
+	assert.doesNotMatch(await page.$eval(".voice-preview",el=>el.textContent), /160/);
+	await page.waitForSelector(".cl-calc");
+	await page.click(".cl-calc");
+	await page.focus(editor);
 	assert.match(await page.$eval(".voice-preview > div:last-child [data-tex]",el=>el.dataset.tex),/= 160$/);
 	await snap("notebook-example-typed");
+	await toggleAnswer();
+	await page.waitForSelector('[data-testid="practice-dock-bar"]',{visible:true,timeout:2000});
+	await toggleAnswer();
+	assert.equal(await page.$eval(editor,el=>el===document.activeElement),true);
+	assert.equal(await page.evaluate(()=>window.calls.sends),0);
 	await answer("parts",true,1420,890);
 	await page.waitForSelector(".voice-paper .notebook-example-line", {visible:true});
 	await snap("notebook-speaking");
 	await page.evaluate(()=>window.partial("I think"));
 	await wait();
 	assert.equal(await page.$(".notebook-example"),null);
+	await say("Calculator on.");
 	for(const phrase of ["Part A.", "I take east to be positive and include both carts in the system.", "Part B.", "Mass of A equals 2 kilograms.", "Mass of B equals 1 kilogram.", "Initial velocity of A equals 3 meters per second.", "Initial velocity of B equals zero meters per second.", "Final velocity equals open parentheses mass of A times initial velocity of A plus mass of B times initial velocity of B close parentheses divided by open parentheses mass of A plus mass of B close parentheses.", "End equation."]) await say(phrase);
 	assert.equal(await page.$$eval("[data-prompt-jump]",buttons=>buttons.map(b=>b.textContent).join("")),"ABCDE");
 	assert.match(await page.$eval(".voice-step:last-child [data-tex]",el=>el.dataset.tex),/= 2\\,\\text\{m\/s\}/);
@@ -568,6 +640,8 @@ try {
 	await say("Initial velocity is five meters per second.");
 	await say("Final velocity is twenty-five meters per second.");
 	await say("Time is four seconds.");
+	assert.equal(await page.$(".voice-origin button"), null);
+	await say("Calculator on.");
 	await hit(sendButton,micButton,".voice-origin button",".voice-step:first-child [data-tex]");
 	assert.match(await page.$eval(".voice-origin",el=>el.textContent),/Inferred.*preview only/);
 	assert.match(await page.$eval(".voice-step:last-child [data-tex]",el=>el.dataset.tex),/= 5\\,\\text\{m\/s\}\^2/);
@@ -599,6 +673,7 @@ try {
 	assert.ok(await page.evaluate(()=>document.activeElement.matches(".voice-graph-link")));
 	await answer("practice",true,1230,640,"chimpland");
 	await say("Time is four seconds.");
+	await say("Calculator on.");
 	await say("5 meters plus 2 seconds.");
 	await hit(sendButton,micButton,".voice-check");
 	await snap("practice");
@@ -627,6 +702,9 @@ try {
 	await answer("motion",false,1380,810);
 	await page.focus(editor);
 	await page.keyboard.sendCharacter("Initial velocity is five meters per second.\nFinal velocity is twenty-five meters per second.\nTime is four seconds.");
+	await wait();
+	assert.equal(await page.$(".voice-native .voice-graph-link"), null);
+	await page.click(".voice-native .cl-calc");
 	await wait();
 	await hit(".voice-native .voice-graph-link");
 	const typedMotion=await page.$eval(editor,el=>el.innerText);
@@ -750,11 +828,13 @@ try {
 			await page.keyboard.press("F6");
 			assert.ok(await page.evaluate(()=>document.activeElement.matches(".cl-widen")));
 			await page.keyboard.press("F6");
+			assert.ok(await page.evaluate(()=>document.activeElement.matches(".cl-math-open")));
+			await page.keyboard.press("Tab");
 			assert.ok(await page.evaluate(()=>document.activeElement.matches(".voice-start-answer")));
 			await page.keyboard.press("Escape");
 			assert.ok(await page.evaluate(()=>document.activeElement.matches("[data-file-path-input]")));
 		}
-		await page.click(".voice-native-actions button");
+		await page.click(".voice-native-actions button:last-child");
 		await wait();
 		await page.click(".voice-native-actions button");
 		await wait();

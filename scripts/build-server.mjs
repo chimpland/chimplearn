@@ -87,7 +87,6 @@ buildPluginAuthoring({ root: ROOT, standalone: true });
 // backups, plugin sources, previous installers and the development Electron
 // runtime. Packaged helpers use process.execPath, the app's own binary.
 // A traced tests/ entry stays a refusal (repository-wide trace guard).
-// SYNC-TODO: the fork removed tests/ here; confirm the fork trace no longer pulls it in.
 // Remove ONLY these standalone-root paths AFTER tracing — excluding a
 // generic dist/** earlier broke pi-ai / pi-agent-core's runtime dist/.
 // Never touch ROOT/dist or ROOT/node_modules/electron (the running app

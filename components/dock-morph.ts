@@ -1,8 +1,9 @@
 /** Private height-only WAAPI owner for DockOverlay. Content fades and plugin
  * animations are deliberately outside this controller's ownership. */
 const DURATION = 120;
-const EASING = "cubic-bezier(0.2, 0.8, 0.2, 1)";
+export const DOCK_EASING = "cubic-bezier(0.16, 1, 0.3, 1)";
 const EPSILON = 1;
+const reducedMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 /** An important inline height overrides WAAPI without cancelling it. Measuring
  * the actual shell preserves CSS max-height clamps, borders and all children.
@@ -43,10 +44,10 @@ export function createDockMorph() {
 			cancel();
 			const height = shell.getBoundingClientRect().height;
 			onNaturalLayout();
-			if (previous?.shell === shell && Math.abs(previous.height - height) > EPSILON) {
+			if (previous?.shell === shell && Math.abs(previous.height - height) > EPSILON && !reducedMotion()) {
 				const animation = shell.animate([
 					{ height: `${previous.height}px` }, { height: `${height}px` },
-				], { duration: DURATION, easing: EASING });
+				], { duration: DURATION, easing: DOCK_EASING });
 				owned = { shell, key, animation, opening, target: height, duration: DURATION };
 			}
 			previous = { shell, key, height };
@@ -109,8 +110,8 @@ export function createDockWidthMorph() {
 			if (!changed) return;
 			running?.cancel();
 			running = null;
-			if (!Number.isFinite(from) || Math.abs(from - width) <= EPSILON) return;
-			const animation = el.animate([{ maxWidth: `${from}px` }, { maxWidth: `${width}px` }], { duration: DURATION, easing: EASING });
+			if (!Number.isFinite(from) || Math.abs(from - width) <= EPSILON || reducedMotion()) return;
+			const animation = el.animate([{ maxWidth: `${from}px` }, { maxWidth: `${width}px` }], { duration: DURATION, easing: DOCK_EASING });
 			running = animation;
 			animation.finished.then(() => { if (running === animation) { running = null; onFinish(); } }, () => {});
 		},

@@ -12,7 +12,7 @@ Open **The runaway banana** in **Sessions** to explore a completed physics lesso
 
 ## Think out loud
 
-- **Work at your own pace.** Start the microphone explicitly, pause mid-equation or type. Say “five times thirty-two”, “distance of one equals this”, then “distance one divided by four”. The notebook calculates 160, saves it as a variable and uses it to get 40.
+- **Work at your own pace.** Start the microphone explicitly, pause mid-equation or type. In an answer, say “calculator on” when you want help. Try “five times thirty-two”, “distance of one equals this”, then “distance one divided by four”. The notebook calculates 160, saves it as a variable and uses it to get 40.
 - **Check the work.** Edit a line, ask for a correction, undo a change or graph the motion. Local calculations, inferred previews and model edits carry different labels.
 - **Answer by voice.** “C” selects an option. “Submit C with 85 percent confidence” submits it. You can also work through multipart free-response problems and explain your reasoning.
 - **Revisit an idea.** Review past questions, teach Pip, compare motion graphs, run an experiment, or try the weather balloon quest. Desk Coach can read a page locally when you enable the camera.

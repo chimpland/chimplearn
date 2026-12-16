@@ -9,7 +9,8 @@ import { useDictationLanguage } from "@/components/dictation-preference";
 import { setDictationActive } from "@/components/dictation-state";
 import { dispatchFocusedPluginShortcut } from "@/components/plugin-input-focus";
 import { DICTATION_KEYLESS, DictationSetupError, DictationTransportError, startDictationSession, type DictationSession } from "@/components/dictation-engines";
-import { createUtteranceBuffer, macDictationSession, type VoiceTarget } from "./voice-capture";
+import { useVoiceCapture } from "./voice-recorder";
+import { macDictationSession, type VoiceTarget } from "./voice-capture";
 export { isDictationActive } from "@/components/dictation-state";
 export { DICTATION_KEYLESS, WARM_TOKEN_TTL_MS, createWarmMinter, type WarmMinter } from "@/components/dictation-engines";
 
@@ -30,9 +31,7 @@ export const DEEPGRAM_KEY_ID = "DEEPGRAM_API_KEY";
 export const DICTATION_ACTIVE_ELSEWHERE = "Dictation is active elsewhere";
 
 let recordingOwner: symbol | null = null;
-// A deliberate cloud choice follows this window into a lesson. A fresh Mac
-// launch always starts on device, including before the hydration effect.
-let windowSpeechSource: "mac" | "deepgram" = "mac";
+
 let recordingTarget: ((text: string) => unknown) | null = null;
 const controllers = new Map<symbol, { primary: boolean; toggle: () => void; cancel: () => void }>();
 function toggleGlobalDictation() {
@@ -156,11 +155,7 @@ export function useDictation({ append, destination = "primary", disabled = false
 	disabledRef.current = disabled;
 	const [error, setError] = useState<string | null>(null);
 	const [setupRow, setSetupRow] = useState<string | null>(null);
-	const [speechSource, chooseSource] = useState<"mac" | "deepgram">("deepgram");
-	const availableEditor = useRef<VoiceTarget | null>(null);
-	const live = useRef<VoiceTarget | null>(null);
-	const utterance = useRef<ReturnType<typeof createUtteranceBuffer> | null>(null);
-	useEffect(() => { if (window.lhVoice) chooseSource(windowSpeechSource); }, []);
+	const { capture, speechSource } = useVoiceCapture();
 	const levelRef = useRef(0);
 	const appendRef = useRef(append);
 	appendRef.current = append;
@@ -193,12 +188,7 @@ export function useDictation({ append, destination = "primary", disabled = false
 	/** Tear down once; preserve finalized streaming words even on failure. */
 	const cleanup = useCallback((text = "", failure?: { error: unknown }) => {
 		const endGen = ++genRef.current;
-		// A live editor gets any unconfirmed prefix back, never as a command.
-		const editor = live.current;
-		live.current = null;
-		const tail = utterance.current;
-		utterance.current = null;
-		editor?.end(tail?.flush());
+		capture.end();
 		controllerRef.current?.abort(); controllerRef.current = null;
 		sessionRef.current?.cancel(); sessionRef.current = null;
 		flushRef.current?.(); flushRef.current = null;
@@ -233,7 +223,7 @@ export function useDictation({ append, destination = "primary", disabled = false
 			setPhase("stopping");
 			void Promise.resolve(appended).then(() => complete(failure), (error: unknown) => { deliveryFailure = true; complete({ error }); });
 		} else complete(failure);
-	}, [owner, setPhase, stopMic]);
+	}, [capture, owner, setPhase, stopMic]);
 
 	const stop = useCallback(() => {
 		if (phaseRef.current !== "recording" && phaseRef.current !== "connecting") return;
@@ -264,12 +254,8 @@ export function useDictation({ append, destination = "primary", disabled = false
 		if (disabledRef.current || phaseRef.current !== "idle") return;
 		if (recordingOwner !== null && recordingOwner !== owner) { setError(DICTATION_ACTIVE_ELSEWHERE); return; }
 		const target = destination ?? { id: "main", append: primary ? questionTarget ?? appendRef.current : (text: string) => appendRef.current(text) };
-		const editor = primary && !destination ? availableEditor.current : null;
-		if (editor && !editor.eligible()) { setError("Open your answer field to dictate."); return; }
-		const local = windowSpeechSource === "mac" ? window.lhVoice : undefined;
-		if (!local && speechSource === "mac") { setError("On-device speech unavailable. Reopen Chimplearn."); return; }
-		live.current = editor;
-		utterance.current = editor ? createUtteranceBuffer(editor) : null;
+		const { local, error } = capture.begin(primary && !destination, speechSource);
+		if (error) { setError(error); return; }
 		destinationRef.current = target; setDestinationId(target.id);
 		recordingOwner = owner; recordingTarget = target.append; setDictationActive(true);
 		setError(null); setSetupRow(null); appendFailureRef.current = null;
@@ -281,16 +267,14 @@ export function useDictation({ append, destination = "primary", disabled = false
 			const events = {
 				ready: () => { if (gen === genRef.current && phaseRef.current === "connecting") setPhase("recording"); },
 				limit: () => { if (gen === genRef.current) stop(); },
-				...(utterance.current ? { transcript: (text: string, final: boolean, endpoint: boolean) => {
-					if (gen === genRef.current) utterance.current?.receive(text, final, endpoint);
-				} } : {}),
+				...capture.events(() => gen === genRef.current),
 			};
 			let session: DictationSession;
 			if (local) {
 				// The on-device helper needs only the saved language, not a cloud engine.
 				const language = await getLanguage();
 				if (gen !== genRef.current) return;
-				session = macDictationSession(local, language === "multi" ? "en-US" : language, () => gen === genRef.current ? live.current : null, events);
+				session = macDictationSession(local, language === "multi" ? "en-US" : language, () => gen === genRef.current ? capture.target() : null, events);
 			} else {
 				const config = await confirmRecordingConfig();
 				if (gen !== genRef.current) return;
@@ -336,20 +320,14 @@ export function useDictation({ append, destination = "primary", disabled = false
 				? "Microphone permission denied" : error instanceof Error ? error.message : "Dictation unavailable";
 			cleanup("", { error: new Error(message) });
 		}
-	}, [confirmRecordingConfig, getLanguage, cleanup, owner, primary, setPhase, stop, speechSource]);
+	}, [capture, confirmRecordingConfig, getLanguage, cleanup, owner, primary, setPhase, stop, speechSource]);
 
 	const cancel = useCallback(() => {
 		if (phaseRef.current === "idle") return;
-		utterance.current?.clear();
+		capture.clear();
 		cleanup();
-	}, [cleanup]);
-	const claimVoice = useCallback((target: VoiceTarget) => {
-		availableEditor.current = target;
-		return () => {
-			if (availableEditor.current === target) availableEditor.current = null;
-			if (live.current === target) cancel();
-		};
-	}, [cancel]);
+	}, [capture, cleanup]);
+	const claimVoice = useCallback((target: VoiceTarget) => capture.claim(target, cancel), [capture, cancel]);
 	const finishCurrent = useCallback((): Promise<void> => new Promise((resolve, reject) => {
 		if (phaseRef.current === "idle") {
 			if (appendFailureRef.current) reject(appendFailureRef.current.error); else resolve();
@@ -370,13 +348,12 @@ export function useDictation({ append, destination = "primary", disabled = false
 		else if (phaseRef.current === "recording" || phaseRef.current === "connecting") stop();
 	}, [start, stop]);
 	const toggle = useCallback(() => toggleFor(), [toggleFor]);
-	useEffect(() => () => { utterance.current?.clear(); cleanup(); }, [cleanup]);
+	useEffect(() => () => { capture.clear(); cleanup(); }, [capture, cleanup]);
 	useEffect(() => registerController(owner, { primary, toggle, cancel }), [owner, primary, toggle, cancel]);
 	const setSpeechSource = (source: "mac" | "deepgram") => {
 		if (phaseRef.current !== "idle") return;
-		windowSpeechSource = source;
+		capture.select(source);
 		setError(null);
-		chooseSource(source);
 	};
 	return { claimVoice, speechSource, setSpeechSource, phase, destinationId, toggleFor, finishFor, error, setupRow, levelRef, active: phase !== "idle", toggle, stop, finish, cancel, clearError: () => { setError(null); setSetupRow(null); } };
 }

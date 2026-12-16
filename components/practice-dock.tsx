@@ -98,7 +98,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 			},
 			[],
 		),
-		true,
+		expanded,
 	);
 
 	useLayoutEffect(() => { viewReader?.changed?.(); }, [viewReader, thinking]);
@@ -123,13 +123,12 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 	/* ENTER SUBMITS FROM ANYWHERE (owner round 6, 2026-10-05): dictation
 	 * means the field is often never focused — the window-level Enter
 	 * (typing surfaces and buttons excluded) submits the trace. Mounted
-	 * while the dock is — collapsed bar included (the trace survives). */
-	useEnterSubmits(submit, rootRef);
+	 * while the dock is. Enter reopens a folded answer without sending it. */
+	useEnterSubmits(() => { if (expanded) submit(); else onExpand(); }, rootRef);
 
 	/* ── the collapsed bar ── */
 	const bar = (
 			<button
-				ref={element => { if (!customInput) rootRef.current = element; }}
 				type="button"
 				data-testid="practice-dock-bar"
 				onClick={onExpand}
@@ -140,7 +139,6 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 				<span className="min-w-0 flex-1 truncate">{input.statement}</span>
 			</button>
 		);
-	if (!expanded && !customInput) return bar;
 
 	/* ── the expanded form ── */
 	return (
@@ -151,12 +149,12 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 			    cards' label row — owner round, 2026-10-05) + the statement,
 			    markdown + LaTeX rendered, capped by the measured column
 			    (--dock-max-h; the old fixed 40vh cut long problems short). */}
-			<div data-answer-prompt="" data-dock-scroll-area="" className="max-h-[var(--dock-max-h,40vh)] overflow-y-auto px-4 pt-3 pb-2">
+			{(expanded || customInput) && <div data-answer-prompt="" data-dock-scroll-area="" className="max-h-[var(--dock-max-h,40vh)] overflow-y-auto px-4 pt-3 pb-2">
 				<PromptTitle className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground" question={input.statement}>Problem</PromptTitle>
 				<div data-prompt-text="" className="lh-prose text-[15px]">
 					<ToolContentResponse>{input.statement}</ToolContentResponse>
 				</div>
-			</div>
+			</div>}
 
 			{customInput?.editor}
 

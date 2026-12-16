@@ -139,6 +139,8 @@ test("a four-term momentum equation with mid-subscript pauses stays together thr
 		for (const phrase of ["A's mass equals 0.5 kg.", "B's mass equals 0.3 kg.",
 			"A's initial x velocity equals 6 meters per second.", "B's initial x velocity equals zero meters per second.",
 			"V sub A X final equals 3 meters per second times cosine of thirty degrees.", "End equation."]) await speak(phrase);
+		assert.doesNotMatch(host.querySelector(".voice-values")?.textContent ?? "", /5\.6699/);
+		await speak("Calculator on.");
 		const values = [...host.querySelectorAll(".voice-values [data-tex]")].map(node => node.getAttribute("data-tex"));
 		assert.ok(values.includes("v_{Bx,f} = 5.6699\\,\\text{m/s}"));
 		assert.equal(sent.length, 0);
@@ -158,6 +160,7 @@ test("vector equations and square root magnitude stay single numbered steps acro
 	await withEditor(<QuestionDock toolName="explain" toolCallId="pucks-vectors" expanded onExpand={() => {}}
 		input={{ question: "Find puck A's velocity vectors and speed after the collision at $30^\\circ$.", correctAnswer: "rubric", type: "check", nodeId: "momentum" }}
 		onSubmit={answer => sent.push(answer)} />, async ({ host, speak, partial }) => {
+		await speak("Calculator on.");
 		await speak("Initial velocity of A, equals 0.5 times 6 I hat + 0 J hat.");
 		assert.deepEqual(stepNumbers(host), ["01"]);
 		assert.match(stepTex(host, 0), /\\vec\{v\}_\{A,i\} = 0\.5 \\cdot 6\\,\\hat\{\\imath\} \+ 0\\,\\hat\{\\jmath\} = 3\\,\\hat\{\\imath\} \+ 0\\,\\hat\{\\jmath\}/);
@@ -206,6 +209,7 @@ test("momentum balance survives long pauses and mic stop/restart as one v_{f,B} 
 	await withEditor(<QuestionDock toolName="explain" toolCallId="puck-b" expanded onExpand={() => {}}
 		input={{ question: "Solve for the final velocity of puck B along the x-axis.", correctAnswer: "rubric", type: "check", nodeId: "momentum" }}
 		onSubmit={answer => sent.push(answer)} />, async ({ host, speak, stopMic, startMic }) => {
+		await speak("Calculator on.");
 		await speak("0.50 times 6.0+0.30×0 equals.");
 		await tick(15000);
 		assert.deepEqual(stepNumbers(host), ["01"]);
@@ -260,6 +264,7 @@ test("voice pause/resume and stop-listening keep an incomplete equation open on 
 	await withEditor(<QuestionDock toolName="explain" toolCallId="puck-b-voice-stop" expanded onExpand={() => {}}
 		input={{ question: "Solve for the final velocity of puck B.", correctAnswer: "rubric", type: "check", nodeId: "momentum" }}
 		onSubmit={answer => sent.push(answer)} />, async ({ host, speak, startMic }) => {
+		await speak("Calculator on.");
 		await speak("0.50 times 6.0+0.30×0 equals.");
 		await speak("Pause.");
 		await tick(10000);
@@ -290,6 +295,7 @@ test("manual line breaks and manual edits stay separate boundaries while ordinar
 	await withEditor(<QuestionDock toolName="explain" toolCallId="boundaries" expanded onExpand={() => {}}
 		input={{ question: "Explain momentum conservation and show each step.", correctAnswer: "rubric", type: "check", nodeId: "momentum" }}
 		onSubmit={answer => sent.push(answer)} />, async ({ host, speak, stopMic, startMic }) => {
+		await speak("Calculator on.");
 		// Pause inside an ordinary sentence rejoins onto one prose line.
 		await speak("Momentum is conserved because.");
 		await tick(12000);

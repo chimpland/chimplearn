@@ -1,5 +1,6 @@
 "use client";
 
+import { fitAnswerPanes } from "./answer-height";
 import { useCallback, useEffect, useLayoutEffect, type RefObject } from "react";
 
 const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
@@ -137,19 +138,7 @@ export function syncDockHeight(elements: DockHeightElements, expanded: boolean) 
 		questionMinContentHeight: readingHeight,
 		...(question ? { questionNaturalHeight: naturalRegionHeight(question, height(question)) } : {}),
 	});
-	// A split quiz needs room for the heading, some prompt text, a choice
-	// and its confidence control at once. On very short windows allow the
-	// outer dock to scroll, but keep a finite cap on both inner pages.
-	if (spread && budget.questionMaxHeight !== null) {
-		const rem = pixels(getComputedStyle(column.ownerDocument.documentElement).fontSize);
-		const floor = spread.querySelector("[data-question-options]")
-			? Math.max(18 * rem, readingHeight + 13 * rem)
-			: Math.max(14 * rem, readingHeight + 5 * rem);
-		if (budget.questionMaxHeight < floor) {
-			budget.questionMaxHeight = Math.ceil(floor);
-			budget.scrollWholeContent = true;
-		}
-	}
+	if (spread) fitAnswerPanes(spread, budget, readingHeight);
 	if (budget.questionMaxHeight === null) block.style.removeProperty("--dock-max-h");
 	else block.style.setProperty("--dock-max-h", budget.scrollWholeContent && !spread ? "none" : `${budget.questionMaxHeight}px`);
 	viewport.style.maxHeight = `${budget.viewportMaxHeight}px`;

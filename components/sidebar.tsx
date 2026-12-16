@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useDrawerFocus, useSidebarWindow } from "./voice-sidebar";
 import { OpeningDraftProvider } from "./voice-draft";
 import { StudyRoom } from "./study/studio";
 import { matchesSample, sampleSession, SampleSessionRow } from "./sample-session";
@@ -133,10 +134,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	// Start closed so server and client first-render agree (no hydration
 	// mismatch); the stored value is applied after mount.
 	const [open, setOpen] = useState(false);
-	const [narrow, setNarrow] = useState(false);
-	const [drawer, setDrawer] = useState(false);
-	const route = usePathname();
-	useEffect(()=>setDrawer(false),[route]);
+	const { narrow, drawer, toggle } = useSidebarWindow(IS_ELECTRON, SIDEBAR_AUTOCLOSE, STORAGE_KEY, setOpen);
 	const [mounted, setMounted] = useState(false);
 
 	useEffect(() => {
@@ -166,47 +164,6 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 		setMounted(true);
 		return () => off?.();
 	}, []);
-
-	// Narrow-window auto-close/auto-restore (see SIDEBAR_AUTOCLOSE note):
-	// fires only on actual resizes — a boolean compare, no layout work.
-	// Both this and the mount effect land before the first paint, so a
-	// narrow window never flashes the open sidebar on load.
-	useEffect(() => {
-		const onResize = () => {
-			const compact = window.innerWidth < (IS_ELECTRON ? SIDEBAR_AUTOCLOSE : 680);
-			if (!compact) setDrawer(false);
-			setNarrow(compact);
-		};
-		onResize();
-		window.addEventListener("resize", onResize);
-		return () => window.removeEventListener("resize", onResize);
-	}, []);
-
-	const toggle = useCallback(() => {
-		// Opening while narrow (auto-closed, or the user's own closed-at-
-		// narrow): ask the shell to widen to the threshold — the resize
-		// listener flips `narrow` and the sidebar appears. The preference
-		// persists like any other open, so a restart at a narrow width
-		// still auto-restores when widened.
-		// When auto-hidden, the preference may already be open. Either
-		// way the visible control says "Open sidebar".
-		if (narrow) {
-			if (!IS_ELECTRON) {
-				setDrawer(visible=>!visible);
-				return;
-			}
-			localStorage.setItem(STORAGE_KEY, "1");
-			setOpen(true);
-			// Request the threshold in CSS pixels, so a zoomed window
-			// grows enough for the sidebar to appear.
-			window.lh?.expandWindow(SIDEBAR_AUTOCLOSE);
-			return;
-		}
-		setOpen((v) => {
-			localStorage.setItem(STORAGE_KEY, v ? "0" : "1");
-			return !v;
-		});
-	}, [narrow]);
 
 	// ⌘B: the global shortcut dispatches kbdEventForAction("toggle-sidebar")
 	// and the context answers on exactly that name — the shared spelling
@@ -450,15 +407,7 @@ function SessionsSidebar() {
 	const { appearance: { compactSessionList } } = useAppearance();
 	const interactions = useInteractionLayers();
 	const { open, drawer, toggle } = useSidebar();
-	const drawerFocus = useRef(false);
-	const closeButton = useRef<HTMLButtonElement>(null);
-	useEffect(()=>{
-		if (drawer) closeButton.current?.focus({preventScroll:true});
-		else if (drawerFocus.current && !open && (document.activeElement === document.body || document.activeElement?.closest("aside.sidebar-motion"))) {
-			document.querySelector<HTMLButtonElement>('[aria-label="Open sidebar"]')?.focus({preventScroll:true});
-		}
-		drawerFocus.current = drawer;
-	},[drawer,open]);
+	const closeButton = useDrawerFocus(drawer, open);
 	const [chats, setChats] = useState<ChatListItem[] | null>(null);
 	const [query, setQuery] = useState("");
 	const [kindFilter, setKindFilter] = useState<SessionKindFilter>("all");

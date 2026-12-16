@@ -6,7 +6,7 @@ import { parseHTML } from "linkedom";
 import type { Dictation } from "../components/dictation.tsx";
 import { PracticeDock } from "../components/practice-dock.tsx";
 import { QuestionDock } from "../components/question-dock.tsx";
-import { makeVoiceSheet, typedSheet, VoiceField } from "../components/voice-field.tsx";
+import { makeVoiceSheet, typedSheet, unaided, VoiceField } from "../components/voice-field.tsx";
 import { VoiceSession, continueVoiceInto } from "../components/voice-session.tsx";
 import { StudyRoom } from "../components/study/studio.tsx";
 import { StudyLauncher } from "../components/study/context.tsx";
@@ -82,8 +82,15 @@ test("typing and editing update the equation the tutor receives, and Clear can b
 		assert.equal(host.querySelector(".notebook-example"), null);
 		assert.equal(input, host.querySelector("input"), "preserve the editor and caret");
 		assert.equal(input.value, "5*32");
+		assert.equal(answer, "5*32");
+		assert.doesNotMatch(host.querySelector(".voice-preview")!.textContent!, /160/);
+		const toggle = () => act(async () => { host.querySelector<HTMLElement>(".cl-calc")!.click(); });
+		await toggle();
 		assert.equal(answer, "$5 \\cdot 32 = 160$");
-		assert.equal(host.querySelector(".voice-preview [data-tex]")!.getAttribute("data-tex"), answer.slice(1, -1));
+		assert.equal(host.querySelector(".voice-preview [data-tex]")!.getAttribute("data-tex"), String(answer).slice(1, -1));
+		await toggle();
+		assert.equal(answer, "5*32");
+		await toggle();
 		await type("5*33");
 		assert.equal(answer, "$5 \\cdot 33 = 165$");
 		const action = (name: string) => act(async () => {
@@ -165,6 +172,8 @@ test("keeping a preview equation is local and a recalculation retires it", async
 		});
 		const lines = "x = 5\nx * 32";
 		await type(lines);
+		assert.doesNotMatch(markdown, /160/);
+		await act(async () => host.querySelector<HTMLButtonElement>(".cl-calc")!.click());
 		const button = host.querySelector<HTMLButtonElement>('[aria-label="Keep equation 2 in view"]')!;
 		assert.equal(button.type, "button");
 		await act(async () => button.click());
@@ -246,6 +255,7 @@ test("an FRQ shows function substitutions on the dictated line and submits the m
 	await withEditor(<QuestionDock toolName="explain" toolCallId="motion" expanded onExpand={() => {}}
 		input={{ question: "Given $v(t)=t^2-4$, find velocity at one and three seconds.", type: "check", correctAnswer: "private rubric", nodeId: "motion" }}
 		onSubmit={answer => answers.push(answer.text!)} />, async ({host, speak}) => {
+		await speak("Calculator on.");
 		const rows = () => [...host.querySelectorAll(".voice-step")];
 		const math = (row: number) => rows()[row]?.querySelector("[data-tex]")?.getAttribute("data-tex")
 			?.replace(/\\(?:left|right)|[\s{}]/g, "");
@@ -308,6 +318,7 @@ test("speech reopens a settled equation, respects explicit breaks and flushes a 
 	const sent: string[] = [];
 	await withEditor(<PracticeDock problemCallId="pause" expanded onExpand={() => {}}
 		input={{statement: "Evaluate the expressions."}} onSubmit={value => sent.push(value)} />, async ({host, speak, target}) => {
+		await speak("Calculator on.");
 		const math = () => [...host.querySelectorAll(".voice-step [data-tex]")].map(n => n.getAttribute("data-tex"));
 		await speak("X equals 10 plus 5.");
 		assert.deepEqual(math(), ["X = 10 + 5"]);
@@ -371,6 +382,7 @@ test("a spoken function definition can be revised and undone without redictating
 	await withEditor(<PracticeDock problemCallId="functions" expanded onExpand={() => {}}
 		input={{ statement: "Show your work." }} onSubmit={() => assert.fail("No submission requested")} />,
 	async ({ host, speak }) => {
+		await speak("Calculator on.");
 		const step = () => host.querySelector(".voice-step[data-line='1'] [data-tex]")?.getAttribute("data-tex");
 		await speak("VFT equals T squared -4.");
 		await speak("Velocity at three.");
@@ -380,7 +392,7 @@ test("a spoken function definition can be revised and undone without redictating
 		await speak("Undo.");
 		assert.match(step() ?? "", /=\s*5$/);
 		await speak("That times two.");
-		assert.match(host.querySelector(".voice-step:last-child [data-tex]")?.getAttribute("data-tex") ?? "", /=\s*10$/);
+		assert.match(Array.from(host.querySelectorAll(".voice-step [data-tex]")).at(-1)?.getAttribute("data-tex") ?? "", /=\s*10$/);
 	});
 });
 
@@ -389,6 +401,7 @@ test("stutters across speech segments leave one editable line, preserve literal 
 	await withEditor(<PracticeDock problemCallId="speech" expanded onExpand={() => {}}
 		input={{ statement: "Show your work." }} onSubmit={value => sent.push(value)} />,
 	async ({ host, speak, target }) => {
+		await speak("Calculator on.");
 		const buffer = createUtteranceBuffer(target);
 		await act(async () => {
 			buffer.receive("Five times", true, false);
@@ -563,6 +576,7 @@ test("line navigation and hiding values never add words to the answer or break a
 	await withEditor(<QuestionDock toolName="explain" toolCallId="pages" expanded onExpand={() => {}}
 		input={{question:"List the distances.",correctAnswer:"Private rubric",type:"check",nodeId:"distances"}}
 		onSubmit={answer=>answers.push(answer.text!)} />, async ({host,speak})=>{
+		await speak("Calculator on.");
 		for (let i=1; i<=12; i++) await speak("Distance of " + i + " equals " + i + " meters.");
 		await speak("Hide values.");
 		assert.ok(host.querySelector(".voice-value-list[hidden]"));
@@ -763,6 +777,7 @@ test("Mac finals keep values in the margin, recalculate and submit the displayed
 		input={{ question: "Choose a result.", options: ["10", "20", "40", "80"].map(value => ({ label: value, value })),
 			correctAnswer: "40", explanation: "Divide the distance by four." }} onSubmit={answer => sent.push(answer)}/>,
 	async ({ host, speak, target }) => {
+		await speak("Calculator on.");
 		const equations = () => Array.from(host.querySelectorAll(".voice-work [data-tex]"), item => item.getAttribute("data-tex")!);
 		const pinned = () => host.querySelector(".voice-values [data-tex]")?.getAttribute("data-tex");
 		await speak("5 times 32.");
@@ -1037,7 +1052,7 @@ for (const [name, utterances, expected] of [
 	["a question before a send", ["I choose C? And submit answer C."], null],
 	["a contradictory trailing choice cannot send a prefix", ["I choose C. Submit answer C. I choose D."], null],
 	["a symbol after a pause cannot change the selected option", ["Choose D.", "Final x velocity of.", "B.", "Equals 2 meters per second.", "Submit answer."], 4],
-	["a repeated factor survives a pause and restart", ["Choose A.", "Five times.", "Pause.", "Resume.", "Five times five.", "Submit answer."], 1],
+	["a repeated factor survives a pause and restart", ["Calculator on.", "Choose A.", "Five times.", "Pause.", "Resume.", "Five times five.", "Submit answer."], 1],
 	["a merged send stays blocked while awaiting model instructions", ["Choose B.", "I compared the slopes.", "Edit my work.", "I choose C. Submit answer C."], null],
 ] as const) {
 	test("speech integrity • " + name, async () => {
@@ -1222,4 +1237,26 @@ test("a rejected spoken choice stays out of thinking and an explicit literal sta
 			await speak("Submit answer A.");
 			assert.deepEqual(sent,["On the new line place a graph."]);
 		});
+});
+
+test("unaided drafts exclude inferred results, substitutions and saved references", () => {
+	for (const sheet of [typedSheet("x=5\ny=x*32"), makeVoiceSheet(["5 times 32","distance equals this"])]) {
+		const draft = unaided(sheet);
+		assert.doesNotMatch(draft.markdown, /160/);
+		assert.doesNotMatch(JSON.stringify(draft.work), /160/);
+		assert.equal(draft.original, sheet);
+	}
+	const motion = unaided(makeVoiceSheet(["Mass is two kilograms.", "Acceleration is 3 m/s²."]));
+	assert.ok(!motion.work?.steps.some(step=>step.inferred));
+	assert.equal(motion.work?.result, undefined);
+});
+
+test("an unaided spoken answer sends only what was attempted", async () => {
+	const sent: string[] = [];
+	await withEditor(<PracticeDock problemCallId="unaided" input={{statement:"Calculate."}} expanded
+		onExpand={()=>{}} onSubmit={answer=>sent.push(answer)}/>, async ({ speak }) => {
+		await speak("Five times thirty-two.");
+		await speak("Submit answer.");
+		assert.deepEqual(sent, ["Five times thirty-two."]);
+	});
 });

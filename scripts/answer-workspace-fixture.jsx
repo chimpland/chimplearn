@@ -1,3 +1,4 @@
+import { useAnswerToggle } from "../components/answer-toggle";
 // Only imported by the offline lesson layout check. Use the same sizing hooks
 // and nested scroll containers as DockOverlay, with synthetic lesson content.
 import { useLayoutEffect, useRef, useState } from "react";
@@ -7,7 +8,7 @@ import { MessageResponse } from "../components/ai-elements/message";
 import { TopBar } from "../components/top-bar";
 import { PhaseChip } from "../components/phase-divider";
 import { useDockHeight } from "../components/dock-height";
-import { answerWorkspaceWidth, answerDockWidth } from "../components/question-layout";
+import { answerWorkspaceWidth, answerDockWidth } from "../components/answer-width";
 import { QuestionDock } from "../components/question-dock";
 import { PracticeDock } from "../components/practice-dock";
 import { ReadingThinkingField } from "../components/reading-thinking";
@@ -47,6 +48,8 @@ const skip = ()=>{};
 export function MeasuredAnswer({kind, submit}) {
 	const scrollRef = useRef(null), blockRef = useRef(null), viewportRef = useRef(null);
 	const bodyRef = useRef(null), shellRef = useRef(null), contentRef = useRef(null);
+	const [expanded, setExpanded] = useState(true);
+	useAnswerToggle(kind, shellRef, expanded, setExpanded);
 	const [page,setPage] = useState(null);
 	const context = useRef(null);
 	const reader = useLessonReader(kind, null, page, context);
@@ -64,7 +67,7 @@ export function MeasuredAnswer({kind, submit}) {
 	const statement = kind === "motion"
 		? "A cart speeds up from $5\\,\\text{m/s}$ to $25\\,\\text{m/s}$ in four seconds. Find its average acceleration. What changes if the same increase takes only two seconds?"
 		: "A toy cart starts at rest and accelerates uniformly at $3\\,\\text{m/s}^2$. What is its velocity after four seconds?";
-	useDockHeight({scrollRef,blockRef,viewportRef,bodyRef,shellRef,contentRef,expanded:true,enabled:true,
+	useDockHeight({scrollRef,blockRef,viewportRef,bodyRef,shellRef,contentRef,expanded,enabled:true,
 		mode:kind + (split ? "split":"stack"),onScrollbarInset:skip,onHeight:skip});
 	return <main data-session-surface="" data-reading-view={reader.reading || undefined} style={{height:"100dvh",display:"flex",flexDirection:"column"}}>
 		<TopBar sidebarToggle={false}>
@@ -86,9 +89,9 @@ export function MeasuredAnswer({kind, submit}) {
 							{!practice && <ReadingThinkingField value={notes} onChange={edit} revision={0} claim={false}/>}
 							<div ref={shellRef} data-attachment-composer="" className="overflow-hidden rounded-2xl border bg-card shadow-lg">
 								<div className="flow-root" ref={contentRef}>
-									{practice ? <PracticeDock problemCallId={kind} input={{statement}} expanded onExpand={skip} onSubmit={submit}/>
+									{practice ? <PracticeDock problemCallId={kind} input={{statement}} expanded={expanded} onExpand={()=>setExpanded(true)} onSubmit={submit}/>
 										: <QuestionDock toolName={kind==="parts" ? "explain" : "quiz"} toolCallId={kind} phase="teach"
-											input={kind==="parts" ? frq : kind==="reason" ? longer : kind==="multi" ? multi : kind==="indivisible" ? indivisible : quiz} splitWorkspace={!!split} expanded onExpand={skip} onSubmit={submit}/>}
+											input={kind==="parts" ? frq : kind==="reason" ? longer : kind==="multi" ? multi : kind==="indivisible" ? indivisible : quiz} splitWorkspace={!!split} expanded={expanded} onExpand={()=>setExpanded(true)} onSubmit={submit}/>}
 								</div>
 							</div>
 						</div>

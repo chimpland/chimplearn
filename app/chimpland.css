@@ -389,6 +389,13 @@ html[data-lh-theme="chimpland-paper"] .voice-home::before {
 	.sidebar-motion { transition: none; }
 }
 
+.voice-field .voice-source-picker .study-launch button { font: inherit; color: inherit; gap: .25rem; padding: 0; min-height: 0; background: none; border: 0; }
+.voice-source-picker .study-launch svg { width: .94rem; }
+.voice-source-picker .study-launch svg:last-child { display: none; }
+.lh-source-passage .cl-term {
+	cursor: help; text-decoration: underline dotted var(--lh-accent);
+	text-underline-offset: .22em; text-decoration-thickness: 1px;
+}
 /* One filter for the index, separate from the two new-draft shortcuts. */
 .cl-session-index {
 	display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .48rem .4rem;
