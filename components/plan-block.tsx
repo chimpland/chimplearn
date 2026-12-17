@@ -22,7 +22,7 @@ import { derivedNodeStatus, derivePlanStatuses } from "@/src/core";
 import { Hint } from "@/components/ui/hint";
 import { useAppearance } from "@/components/settings/appearance";
 import { InteractionLayerOwner } from "./interaction-layers";
-import { PlanIndex, walkPlan } from "./study/plan-index";
+import { usePlanKeyboard } from "./study/plan-keyboard";
 import { PageSurfaceFrame, usePageSurfaceLayer } from "./page-surface-frame";
 
 /**
@@ -321,9 +321,7 @@ export function PlanDiagram({
 	fill,
 	nodeLink,
 	onNodeClick,
-	locatedId,
 }: {
-	locatedId?: string | null;
 	/** usePlanLayout's result for these same nodes + edges. */
 	layout: PlanLayout;
 	nodes: readonly LayoutNode[];
@@ -469,7 +467,6 @@ export function PlanDiagram({
 					<g
 						key={n.id}
 						transform={`translate(${layout.x.get(n.id) ?? 0}, ${layout.y.get(n.id) ?? 0})`}
-						data-located={locatedId === n.id || undefined}
 						data-testid={`plan-node-${n.id}`}
 						data-status={status}
 					>
@@ -509,7 +506,7 @@ export function PlanDiagram({
 						))}
 					</g>
 				);
-				return link ? <a key={n.id} href={link.href} aria-label={`${n.title}: ${link.label}`} className="group/plan-node cursor-pointer" data-plan-topic={n.id}
+				return link ? <a key={n.id} href={link.href} aria-label={`${n.title}: ${link.label}`} className="group/plan-node cursor-pointer"
 					onClick={event => onNodeClick?.(link.href, event)}>{node}</a> : node;
 			})}
 		</svg>
@@ -622,16 +619,20 @@ export function PlanPopup({ messages, onClose, nodeLink, onFollowNode }: {
 	});
 
 	// ── pan/zoom viewport (harvested semantics: fit floor = the default) ──
-	// Measure only the diagram, leaving the topic index free to scroll.
+	// Keep the full canvas for panning. Fit clear of the floating controls
+	// so even enlarged buttons on a narrow page can't cover the last node.
 	const viewportRef = useRef<HTMLDivElement>(null);
+	const controlsRef = useRef<HTMLDivElement>(null);
 	const [size, setSize] = useState({ w: 0, h: 0 });
 	useEffect(() => {
 		const el = viewportRef.current;
 		if (!el || typeof ResizeObserver === "undefined") return;
-		const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+		const controls = controlsRef.current;
+		const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: controls?.offsetTop || el.clientHeight }));
 		ro.observe(el);
+		if (controls) ro.observe(controls);
 		return () => ro.disconnect();
-	}, []);
+	}, [!!tree?.nodes.length]);
 
 	// ONE layout for both the fit math and the drawing — measured once, so
 	// the zoom-to-fit frames exactly the boxes on screen.
@@ -669,8 +670,11 @@ export function PlanPopup({ messages, onClose, nodeLink, onFollowNode }: {
 	}, [fitZoom, size, box]);
 
 	useEffect(() => {
+		// Listen on this frame to include the sibling corner X, without
+		// receiving wheel from other covers or portals.
+		const frame = rootRef.current;
 		const viewport = viewportRef.current;
-		if (!viewport || !tree?.nodes.length) return;
+		if (!frame || !viewport || !tree?.nodes.length) return;
 		const onWheel = (e: WheelEvent) => {
 			e.preventDefault();
 			const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
@@ -681,8 +685,8 @@ export function PlanPopup({ messages, onClose, nodeLink, onFollowNode }: {
 			);
 			userAdjustedRef.current = true;
 		};
-		viewport.addEventListener("wheel", onWheel, { passive: false });
-		return () => viewport.removeEventListener("wheel", onWheel);
+		frame.addEventListener("wheel", onWheel, { passive: false });
+		return () => frame.removeEventListener("wheel", onWheel);
 	}, [fitZoom, box, size, tree?.nodes.length]);
 
 	// Smooth zoom: the transform eases between states (CSS retargets from the
@@ -742,72 +746,25 @@ export function PlanPopup({ messages, onClose, nodeLink, onFollowNode }: {
 		userAdjustedRef.current = true;
 		setView((v) => zoomedGraphView(v, factor, fitZoom, { x: size.w / 2, y: size.h / 2 }, box, size));
 	};
-	// Recenter on an explicit selection (even a repeat) or a new page
-	// size. Ordinary panning and zooming don't change this request.
-	const [target, setTarget] = useState<{id:string} | null>(null);
-	const located = target?.id ?? null;
-	useLayoutEffect(() => {
-		if (!target) return;
-		const { id } = target;
-		const x = layout.x.get(id), y = layout.y.get(id);
-		if (x === undefined || y === undefined || !size.w || !size.h) return;
-		const width = layout.nodeW.get(id) ?? NODE_W_MIN;
-		const height = layout.nodeH.get(id) ?? 0;
-		const zoom = Math.max(fitZoom, Math.min(1.8, (size.w - 24) / width, (size.h - 24) / height));
-		userAdjustedRef.current = true;
-		setView({
-			x: size.w / 2 - (x + width / 2 + POPUP_PAD - (layout.originX ?? 0)) * zoom,
-			y: size.h / 2 - (y + height / 2 + POPUP_PAD - (layout.originY ?? 0)) * zoom,
-			zoom,
-		});
-	}, [target, layout, fitZoom, size]);
-	useLayoutEffect(() => {
-		const frame = rootRef.current;
-		const previous = document.activeElement;
-		// Preserve the non-modal surface policy. Only transfer an existing
-		// keyboard position, never claim focus on a passive mount.
-		if (!previous || previous === document.body) return;
-		const target = frame?.querySelector<HTMLElement>(".plan-toggle, .plan-blank button");
-		const first = target?.getClientRects?.().length ? target : frame?.querySelector<HTMLElement>(".plan-topic[aria-current]") ?? frame?.querySelector<HTMLElement>(".plan-topic");
-		(first ?? frame?.querySelector<HTMLElement>("[data-page-surface-corner-close]"))?.focus?.({preventScroll:true});
-		if (first?.closest(".plan-index")) first.scrollIntoView?.({block:"nearest"});
-		return () => {
-			if (frame?.contains(document.activeElement) && previous instanceof HTMLElement && previous.isConnected)
-				previous.focus({preventScroll:true});
-		};
-	}, []);
 	const fitView = () => {
-		setTarget(null);
 		userAdjustedRef.current = false;
 		if (!size.w || !size.h) return;
 		setView(fitGraphView(box, size, fitZoom));
 	};
+	const keyboard = usePlanKeyboard(rootRef, viewportRef, atFloor, setView, fitView);
 
 	const markerId = useId().replace(/[^a-zA-Z0-9-]/g, "");
 
 	return (
 		<InteractionLayerOwner.Provider value={layer.id}>
 		<PageSurfaceFrame ref={rootRef} data-testid="plan-popup" zIndex={layer.zIndex}
-			role="region" aria-label="The full plan" className="field-plan" onKeyDown={walkPlan}
+			role="region" aria-label="The full plan" className="field-plan" onKeyDown={keyboard.walk}
 			cornerClose={{ onClose, testId: "plan-popup-close", wrap: button => <Hint label="Close" binding="escape" side="left">{button}</Hint> }}>
-			<PlanIndex tree={tree} selected={located ?? statuses?.current ?? null} statusOf={statusOf}
-				locate={id=>setTarget({id})} nodeLink={nodeLink} follow={onFollowNode}>
 			<div
 				ref={viewportRef}
-				tabIndex={tree?.nodes.length ? 0 : -1} role="group"
-				aria-label={tree?.nodes.length ? "Lesson diagram. Use arrow keys to pan when zoomed." : "Lesson plan"}
-				onFocus={event=>{
-					if (!event.target.matches("a:focus-visible")) return;
-					const id = event.target.getAttribute("data-plan-topic");
-					if (id) setTarget({id});
-				}}
-				onKeyDown={event=>{
-					if (event.altKey || event.ctrlKey || event.metaKey || atFloor || !event.key.startsWith("Arrow")) return;
-					event.preventDefault();
-					event.stopPropagation();
-					setView(v=>({...v, x:v.x+(event.key==="ArrowLeft"?48:event.key==="ArrowRight"?-48:0),
-						y:v.y+(event.key==="ArrowUp"?48:event.key==="ArrowDown"?-48:0)}));
-				}}
+				tabIndex={tree?.nodes.length ? 0 : -1}
+				role="group" aria-label={tree?.nodes.length ? "Lesson diagram. Use arrow keys to pan when zoomed." : "Lesson plan"}
+				onKeyDown={keyboard.pan}
 				data-plan-viewport=""
 				className={cn(
 					"relative min-h-0 flex-1 overflow-hidden select-none",
@@ -845,13 +802,48 @@ export function PlanPopup({ messages, onClose, nodeLink, onFollowNode }: {
 								glowId={statuses?.current ?? null}
 								markerId={markerId}
 								pad={POPUP_PAD}
-								locatedId={located}
 								nodeLink={nodeLink}
 								onNodeClick={clickNode}
 								naturalSize
 							/>
 						</div>
 						<PlanLayoutProbe probe={plan.probe} />
+						<div ref={controlsRef} className="pointer-events-none absolute inset-x-2 bottom-2 flex flex-wrap items-end justify-between gap-2">
+							<span className="plan-gestures min-w-0 text-xs text-muted-foreground/60">Drag to pan · scroll to zoom</span>
+							<div className="ml-auto flex max-w-full flex-wrap justify-end gap-1">
+								<Hint label="Zoom out" side="bottom">
+									<button
+										type="button"
+										aria-label="Zoom out"
+										onClick={() => stepZoom(1 / 1.25)}
+										className="pointer-events-auto flex size-7 items-center justify-center rounded-md border border-border/70 bg-card/80 text-muted-foreground backdrop-blur transition-colors hover:bg-accent hover:text-foreground"
+									>
+										<MinusIcon className="size-3.5" />
+									</button>
+								</Hint>
+								<Hint label="Fit plan to screen" side="bottom">
+									<button
+										type="button"
+										aria-label="Fit plan to screen"
+										onClick={fitView}
+										data-testid="plan-popup-fit"
+										className="pointer-events-auto flex size-7 items-center justify-center rounded-md border border-border/70 bg-card/80 text-muted-foreground backdrop-blur transition-colors hover:bg-accent hover:text-foreground"
+									>
+										<MaximizeIcon className="size-3.5" />
+									</button>
+								</Hint>
+								<Hint label="Zoom in" side="bottom">
+									<button
+										type="button"
+										aria-label="Zoom in"
+										onClick={() => stepZoom(1.25)}
+										className="pointer-events-auto flex size-7 items-center justify-center rounded-md border border-border/70 bg-card/80 text-muted-foreground backdrop-blur transition-colors hover:bg-accent hover:text-foreground"
+									>
+										<PlusIcon className="size-3.5" />
+									</button>
+								</Hint>
+							</div>
+						</div>
 					</>
 				) : (
 					<div className="plan-blank">
@@ -861,45 +853,6 @@ export function PlanPopup({ messages, onClose, nodeLink, onFollowNode }: {
 					</div>
 				)}
 			</div>
-			{!!tree?.nodes.length && (
-				<div className="plan-tools">
-					<span className="plan-gestures">Drag to pan · scroll to zoom</span>
-					<div className="ml-auto flex max-w-full flex-wrap justify-end gap-1">
-						<Hint label="Zoom out" side="bottom">
-							<button
-								type="button"
-								aria-label="Zoom out"
-								onClick={() => stepZoom(1 / 1.25)}
-								className="pointer-events-auto flex size-7 items-center justify-center rounded-md border border-border/70 bg-card/80 text-muted-foreground backdrop-blur transition-colors hover:bg-accent hover:text-foreground"
-							>
-								<MinusIcon className="size-3.5" />
-							</button>
-						</Hint>
-						<Hint label="Fit plan to screen" side="bottom">
-							<button
-								type="button"
-								aria-label="Fit plan to screen"
-								onClick={fitView}
-								data-testid="plan-popup-fit"
-								className="pointer-events-auto flex size-7 items-center justify-center rounded-md border border-border/70 bg-card/80 text-muted-foreground backdrop-blur transition-colors hover:bg-accent hover:text-foreground"
-							>
-								<MaximizeIcon className="size-3.5" />
-							</button>
-						</Hint>
-						<Hint label="Zoom in" side="bottom">
-							<button
-								type="button"
-								aria-label="Zoom in"
-								onClick={() => stepZoom(1.25)}
-								className="pointer-events-auto flex size-7 items-center justify-center rounded-md border border-border/70 bg-card/80 text-muted-foreground backdrop-blur transition-colors hover:bg-accent hover:text-foreground"
-							>
-								<PlusIcon className="size-3.5" />
-							</button>
-						</Hint>
-					</div>
-				</div>
-			)}
-			</PlanIndex>
 		</PageSurfaceFrame>
 		</InteractionLayerOwner.Provider>
 	);

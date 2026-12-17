@@ -1,5 +1,3 @@
-/* The index and the diagram share one surface. The diagram keeps its own
-   measured, uncluttered viewport even when the list is several pages tall. */
 .field-plan, .knowledge-page {
 	--paper:var(--cl-inset,var(--background));
 	--rule:var(--cl-edge,var(--border));
@@ -8,74 +6,47 @@
 	--dots:radial-gradient(color-mix(in srgb,var(--foreground) 13%,transparent) .8px,transparent .85px) center/16px 16px;
 	font-family:var(--font-ui);
 }
-.field-plan { container:plan / inline-size; background:var(--paper); }
-.plan-spread { position:relative; display:flex; min-height:0; flex:1; }
-.plan-index {
-	width:clamp(15rem,28%,20rem); flex:none; overflow-y:auto; overscroll-behavior:contain;
-	padding:1rem; background:var(--paper); border-inline-end:1px solid var(--rule);
-	overflow-wrap:anywhere; scrollbar-width:thin;
+/* Worked examples live in the reading column. The numbers and the drawing
+   always share a value, with no tween or timer between them. */
+.lh-prose .cl-example {
+	--example-ink:var(--lh-accent,var(--foreground));
+	width:100%; max-width:32rem; margin:1.1em auto;
+	padding:.8em 1em; border-block:1px solid var(--border); background:var(--cl-inset,var(--card));
+	font:normal .92em/1.45 var(--font-ui); font-variant-numeric:tabular-nums;
+	color:var(--foreground); overflow-wrap:anywhere;
 }
-.plan-ridge { position:relative; border-radius:.35rem .9rem .9rem .35rem; overflow:hidden; }
-.plan-ridge h2 {
-	position:relative; padding:1.1rem .7rem; font:400 1.44rem/1.2 var(--font-title);
-	background:linear-gradient(100deg, light-dark(#fff0d0,#222c40) 43%, transparent 80%);
-	color:light-dark(#433226,#fff1d4);
+.cl-example figcaption { font:600 1.04em/1.4 var(--font-prose); margin-bottom:.42em; }
+.cl-example-row { display:flex; align-items:baseline; justify-content:space-between; gap:.2em .75em; flex-wrap:wrap; color:var(--muted-foreground); }
+.cl-example .cl-readout { color:var(--foreground); margin:.4em 0; }
+.cl-example label { display:block; font-weight:500; }
+.cl-example input[type=range] { cursor:pointer; accent-color:var(--example-ink); width:100%; display:block; margin:0; min-height:2.25rem; }
+.cl-example button {
+	background:var(--background); padding:.32em .66em; border-radius:.45em;
+	border:1px solid var(--border); font-weight:500; color:var(--foreground); cursor:pointer;
 }
-.plan-index > p, .plan-detail p, .plan-blank p { color:var(--muted-foreground); font:.85rem/1.55 var(--font-prose); }
-.plan-index > p { margin:.8rem .1rem; }
-.plan-index li { border-block-start:1px solid var(--rule); padding-block:.2rem; }
-.plan-topic {
-	display:grid; width:100%; grid-template-columns:1.65rem 1fr; gap:.5rem; align-items:baseline;
-	text-align:start; font:450 .95rem/1.4 var(--font-prose); padding:.58rem .4rem; border-radius:.5rem;
-}
-.plan-topic > span:first-child {
-	font:500 .77rem/1.65rem var(--font-ui); background:var(--card);
-	border-radius:50%; text-align:center; border:1px solid var(--rule);
-}
-.plan-topic small { display:block; margin-top:.2rem; color:var(--muted-foreground); font:.75rem/1.45 var(--font-ui); }
-.plan-topic[aria-current] small { color:var(--ink); font-weight:600; }
-.plan-topic[aria-current] > span:first-child { background:var(--ink); color:var(--background); }
-.plan-topic:is(:hover,[aria-expanded=true]) { background:var(--wash); }
-.plan-detail { display:grid; gap:.5rem; padding:.6rem .55rem; }
-.plan-detail button, .plan-toggle, .plan-blank button {
-	display:flex; align-items:center; justify-content:center; gap:.4rem;
-	min-height:2.1rem; padding:.35rem .6rem; color:var(--ink); border:1px solid var(--rule);
-	border-radius:.55rem; background:var(--card); font:500 .84rem/1.35 var(--font-ui);
-}
-.plan-toggle, .plan-detail .plan-locate { display:none; }
-.plan-detail button:hover, .plan-toggle:hover, .plan-blank button:hover { background:var(--wash); }
-.plan-canvas { position:relative; display:flex; flex-direction:column; flex:1; min-width:0; min-height:0; background:var(--dots),var(--background); }
-.plan-canvas [data-plan-viewport] { overflow:clip; }
-.plan-canvas svg[aria-label="Plan diagram"] { --border:color-mix(in srgb,var(--muted-foreground) 68%,var(--background)); }
-.plan-canvas [data-status=current] rect:first-child { fill:var(--wash); stroke:var(--ink); }
-.plan-canvas [data-status=upcoming] rect:first-child { stroke-dasharray:4 3; }
-.plan-canvas [data-status=upcoming] text { fill:var(--muted-foreground); }
-.plan-canvas g[data-located] rect:first-child { stroke:var(--ink); stroke-width:2.5; }
-.plan-canvas a:is(:hover,:focus-visible) rect:first-child { fill:var(--wash); stroke:var(--ink); stroke-width:2.5; }
-.plan-tools {
-	display:flex; flex:none; align-items:center; gap:.5rem;
-	padding:.5rem .8rem; border-top:1px solid var(--rule); background:var(--paper);
-	color:var(--muted-foreground); font:.8rem/1.4 var(--font-ui);
-}
-.plan-tools button { width:clamp(32px,2rem,44px); height:clamp(32px,2rem,44px); }
-.plan-blank { max-height:100%; overflow-y:auto; position:relative; top:50%; transform:translateY(-50%); margin:auto; padding:1rem 1.5rem; text-align:center; display:grid; gap:.55rem; justify-items:center; max-width:24rem; }
-.plan-blank strong { font:400 1.35rem/1.2 var(--font-title); }
+.cl-example button:hover { border-color:var(--example-ink); }
+.cl-example :is(button,input):focus-visible { outline:2px solid var(--example-ink); outline-offset:2px; }
+.cl-track { padding:3.1em 0 .2em; }
+.cl-rail { position:relative; margin:0 1.5em .45em; height:2px; background:var(--muted-foreground); }
+.cl-rail svg { position:absolute; bottom:100%; width:2.75em; height:auto; transform:translateX(-50%); color:var(--example-ink); }
+.cl-origin { position:absolute; top:-.15em; width:2px; height:.6em; background:var(--foreground); }
+.cl-line { display:block; width:100%; height:auto; max-width:27em; margin:auto; }
+
+/* Keep the whole plan in one viewport, with the controls floating above it. */
+.field-plan { container:plan / inline-size; }
+.field-plan svg[aria-label="Plan diagram"] { --border:color-mix(in srgb,var(--muted-foreground) 72%,var(--background)); }
+.field-plan [data-status=upcoming] text { fill:var(--muted-foreground); }
 .field-plan :is(button, [data-plan-viewport]):focus-visible { outline:2px solid var(--ink); outline-offset:-2px; }
-@container plan (max-width:43rem) {
-	.plan-spread { flex-direction:column; }
-	.plan-spread[data-empty] .plan-canvas { padding-top:clamp(48px,2.25rem,72px); }
-	.plan-index { display:none; position:absolute; inset:3.15rem 0 0; z-index:1; width:auto; padding:.75rem; border:0; }
-	.plan-toggle { display:flex; align-self:flex-start; margin:.52rem .65rem; max-width:calc(100% - 4rem); }
-	.plan-spread[data-expanded] .plan-index { display:block; }
-	.plan-spread[data-expanded] .plan-canvas { visibility:hidden; }
-	.plan-detail .plan-locate { display:flex; }
+.plan-blank {
+	max-height:calc(100% - 3rem); overflow-y:auto; position:relative; top:calc(50% + 1.5rem); transform:translateY(-50%);
+	margin:auto; padding:.7rem; text-align:center; display:grid; gap:.55rem; justify-items:center; max-width:24rem;
 }
-@container plan (max-width:23rem) {
+.plan-blank strong { font:400 1.35rem/1.2 var(--font-title); }
+.plan-blank p { color:var(--muted-foreground); font:.85rem/1.55 var(--font-prose); }
+.plan-blank button { padding:.35rem .6rem; color:var(--ink); border:1px solid var(--rule); border-radius:.55rem; }
+.plan-blank button:hover { background:var(--wash); }
+@container plan (max-width:30rem) {
 	.plan-gestures { display:none; }
-	.plan-tools > div { margin-inline:auto; }
-	.plan-toggle { font-size:.78rem; margin:.38rem .4rem; min-height:1.95rem; max-width:calc(100% - 3rem); }
-	.plan-index { top:2.8rem; }
-	.plan-ridge h2 { background:light-dark(#fff0d0cf,#222c40cf); }
 }
 @media (prefers-reduced-motion:reduce) {
 	.field-plan [data-plan-viewport] * { transition:none !important; }
@@ -152,7 +123,6 @@
 .knowledge-card .text-xs, .knowledge-blank .text-sm { font-size:.82rem; }
 .knowledge-card a { font-size:.9rem; }
 .knowledge-tools button:disabled { cursor:default; opacity:.45; }
-.plan-detail:empty { display:none; }
 .knowledge-card:focus-visible { outline:2px solid var(--ink); }
 .knowledge-card .lh-prose:first-of-type { padding-right:2.45rem; color:var(--ink); }
 .knowledge-close { position:absolute; top:.5rem; right:.55rem; }
@@ -213,12 +183,6 @@
 	.knowledge-tools .knowledge-toggle { padding-inline:.28rem; }
 	.knowledge-blank .study-illustration { width:1.8rem; height:1.8rem; }
 }
-@container plan (max-width:16rem) {
-	.plan-index { padding:.55rem; }
-	.plan-index > p { display:none; }
-	.plan-ridge h2 { font-size:1rem; padding:.6rem .45rem; }
-	.plan-blank { padding:.7rem; }
-}
 @container knowledge (max-width:20rem) {
 	.voice-top-row { gap:.2rem; padding-inline:.35rem; }
 	.voice-top-row .sidebar-motion:not(.lh-closed-toggle) { margin-right:0; }
@@ -257,9 +221,4 @@
 	@container knowledge (min-width:56.01rem) {
 		.knowledge-page [data-graph-right-chrome] { top:8px; }
 	}
-}
-@container plan (max-width:13rem) {
-	.plan-topic { display:block; font-size:.92rem; padding-inline:.18rem; }
-	.plan-topic > span:first-child { display:none; }
-	.plan-detail { padding-inline:.18rem; }
 }

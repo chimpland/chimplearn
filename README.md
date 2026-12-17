@@ -38,9 +38,11 @@ On-device speech may need an Apple language download. Local notebook calculation
 ## How it works
 
 1. **Measure.** Before teaching, the agent finds where your understanding ends on each part the lesson depends on. Your answers, confidence, and thinking show it where to start.
-2. **Plan.** It works out a dependency map from that starting point to your goal. You can see the plan, and the lesson adapts when your understanding turns out different.
-3. **Teach.** Each step builds on something you already understand. You predict, get an explanation, and check your understanding. Confusions are repaired before anything is built on them. The aim is for the goal to feel obviously true, not merely familiar.
+2. **Plan.** Once a lesson has a plan, click **Plan** or the diagram in the lesson to open the full graph. Zoom in to read a branch, drag to pan and use **Fit plan to screen** to see the whole path again. Linked topics take you back to their teaching passages.
+3. **Teach.** Predict what will happen, then explore a worked example. When a picture helps, the tutor can draw a diagram or give you a simulation. Try moving the time slider on a turning cart. You can see it pass the same position twice with opposite velocities.
 4. **Practice.** Separate sessions pose varied problems that require the right knowledge to come to mind without being named first. Problems and hints adapt to your reasoning.
+
+**Try it from memory.** You can explore an example until you open **Check your understanding**. The tutor sets its diagrams and simulations aside while you answer a fresh question. They return after you answer or dismiss it. The same applies to predictions and initial questions. In practice, they stay hidden until the problem ends. You can still use the lesson text, equations, Plan, original source material and your own work.
 
 **Think out loud.** The thinking fields let you explain your reasoning, uncertainties, and reactions in your own words. This is how the agent gets a detailed picture rather than just a record of right and wrong answers. You can type or use dictation.
 

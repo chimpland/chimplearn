@@ -42,8 +42,9 @@ import { SubagentSteerCard } from "@/components/artifacts/steer-card";
 import { ChatSessionComposer } from "@/components/composer";
 import { VoiceContext, VoiceSession } from "./voice-session";
 import { LessonOutline, ReadingSwitch, SideQuestionLink, useLessonReader } from "./lesson-reader";
+import { InTeachingPassage, TutorVisualsHidden, useTeachingVisuals } from "./study/teaching-visuals";
 import { useEnterSubmits } from "@/components/enter-submits";
-import { blurAfterPointerClick } from "@/components/focus-hygiene";
+import { PlanButton } from "./study/plan-button";
 import { dockStateKey } from "@/components/dock-state-key";
 import { clearOpeningPrompt, readOpeningPromptEntry, stashOpeningPrompt, OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
 import { forwardDockWheel, useDockHeight } from "@/components/dock-height";
@@ -82,7 +83,7 @@ import { PlanBlock, PlanPopup, latestTree } from "@/components/plan-block";
 import { PlanMarginalia, planExists } from "@/components/plan-window";
 import { MermaidOverlay, SessionMermaidContext, type SessionImage } from "@/components/session-overlay";
 import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog";
-import { ArrowRightIcon, DumbbellIcon, WaypointsIcon } from "lucide-react";
+import { ArrowRightIcon, DumbbellIcon } from "lucide-react";
 import type { PlanBlockData } from "@/src/core";
 import { QuestionDock } from "@/components/question-dock";
 import { PluginQuestionDockContent } from "./plugin-question-dock";
@@ -697,6 +698,11 @@ export function Chat({
 		setReadingThinkingSeed((previous) => ({ ...previous, value: "", revision: previous.revision + 1 }));
 	}, []);
 	const pendingQuestionId = pendingPlugin ? pluginQuestionOccurrenceKey(pendingPlugin.occurrence) : pending?.key ?? null;
+	const examples = useTeachingVisuals({
+		questionId: pendingQuestionId, requiresReveal,
+		tool: pending?.tool, pluginQuestion: pluginOwnsDock,
+		practicing: !!activeProblem,
+	});
 	useLayoutEffect(() => {
 		// Different calls never share a draft; a failed submission of THIS
 		// call restores the reading channel alongside the form's snapshot.
@@ -1349,6 +1355,10 @@ export function Chat({
 	// overlay shell as mermaid, but carrying the raw svg + the card's invert
 	// state so the fullscreen view stays faithful to the toggled card.
 	const [figureFocus, setFigureFocus] = useState<{ svg: string; inverted: boolean } | { image: SessionImage } | null>(null);
+	// A probe or practice problem can arrive while a figure is enlarged.
+	// Drop the enlarged tutor copy too, without closing an original image.
+	if (examples.hidden && mermaidFocus !== null) setMermaidFocus(null);
+	if (examples.hidden && figureFocus && "svg" in figureFocus) setFigureFocus(null);
 
 	// Overlay mirrors for the layered-Esc gate (owner 2026-10-04): the
 	// lh:kbd-abort-turn handler reads these at EVENT time — declared here
@@ -1783,6 +1793,7 @@ export function Chat({
 				openSetup: () => setSetupOpen(true),
 			}}
 		>
+		<TutorVisualsHidden.Provider value={examples.hidden}>
 		<SessionMermaidContext.Provider
 			value={{
 				openMermaid: setMermaidFocus,
@@ -1883,29 +1894,8 @@ export function Chat({
 					{/* The plan chip (owner, plan-placement round): session-level
 					    structure beside the phase chip — access to the full-DAG popup
 					    at every width; the marginalia is the wide-screen glance view. */}
+					{planTree && <PlanButton open={planOpen} onToggle={() => setPlanOpen(open => !open)} />}
 					<ReadingSwitch {...reader}/>
-					{planTree && (
-						<Hint label={planOpen ? "Close the plan" : "Open the full plan"} side="bottom">
-							<button
-								type="button"
-								data-testid="plan-chip"
-								aria-expanded={planOpen}
-								onClick={(e) => {
-									blurAfterPointerClick(e);
-									setPlanOpen((open) => !open);
-								}}
-								className={cn(
-									"lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium uppercase tracking-wide transition-colors",
-									planOpen
-										? "border-border bg-accent text-foreground"
-										: "border-border/80 text-muted-foreground hover:border-border hover:text-foreground",
-								)}
-							>
-								<WaypointsIcon className="size-3.5 text-primary" aria-hidden />
-								Plan
-							</button>
-						</Hint>
-					)}
 					{/* The extraction ring (owner-locked redesign, 2026-09-24): fills
 					    with uncovered vs the chunk threshold, pulses while a run is in
 					    flight, vanishes when the graph is off. Click → the exact
@@ -2103,7 +2093,9 @@ export function Chat({
 														const jumpId = sourceTextJumpId(part, sourceTextParts);
 														return (
 															<div key={part.id || pi} id={jumpId ? messageAnchorId(jumpId) : undefined} data-source-message-id={sourceId ?? undefined} className="lh-source-passage">
-																<MessageResponse components={lessonComponents()} streaming={streamingMarkdown}>{part.text}</MessageResponse>
+																<InTeachingPassage.Provider value={true}>
+																	<MessageResponse components={lessonComponents()} streaming={streamingMarkdown}>{part.text}</MessageResponse>
+																</InTeachingPassage.Provider>
 															</div>
 														);
 													}
@@ -2272,6 +2264,7 @@ export function Chat({
 					plan={hasPlan ? <PlanMarginalia messages={messages} /> : undefined}
 					onOpenPlan={() => setPlanOpen(true)}
 					requiresReveal={requiresReveal}
+					onOpenedCheck={examples.reportOpened}
 					readingThinking={readingThinkingSeed.value}
 					readingThinkingRevision={readingThinkingSeed.revision}
 					onReadingThinking={(value) => { applyReadingThinking(value); if (pendingPlugin) pluginQuestionDraft(pendingPlugin).readingThinking = value; }}
@@ -2428,6 +2421,7 @@ export function Chat({
 		</CitationActionsContext.Provider>
 		</JobsContext.Provider>
 		</SessionMermaidContext.Provider>
+		</TutorVisualsHidden.Provider>
 		{/* The BYOK setup flow (owner, 2026-09-22): one mount serves the
 		    persistent CTA, the refused-send interception, and the job cards'
 		    deep-link. Save keeps the draft in the composer — it never sends
@@ -2590,6 +2584,7 @@ export function DockOverlay({
 	compactionRunning,
 	onSubmitThinking,
 	requiresReveal,
+	onOpenedCheck,
 	readingThinking,
 	readingThinkingRevision,
 	onReadingThinking,
@@ -2651,6 +2646,7 @@ export function DockOverlay({
 	onSubmitThinking: (text: string) => void;
 	/** Teach-phase pending question: arrives collapsed behind the reveal button (W5). */
 	requiresReveal: boolean;
+	onOpenedCheck?: (key: string | null) => void;
 	/** The reading-thinking draft (owner 2026-10-03) — owned by ChatView so
 	 *  the submit + dismissal seams (outside this overlay) can merge it. */
 	readingThinking: string;
@@ -2708,6 +2704,11 @@ export function DockOverlay({
 	const revealPending = requiresReveal && !revealed;
 
 	const pendingId = pluginQuestion ? pluginQuestionOccurrenceKey(pluginQuestion.occurrence) : unreadablePlugin ? "unreadable-plugin-question" : pending?.key ?? null;
+	// Report the committed arrival before paint, including queued checks and
+	// every way to reveal one (voice, keyboard and pointer).
+	useLayoutEffect(() => {
+		onOpenedCheck?.(requiresReveal && revealed ? pendingId : null);
+	}, [onOpenedCheck, requiresReveal, revealed, pendingId]);
 	const readingInputRef = useRef<HTMLDivElement>(null);
 	const ownsDock = !!pending || !!pluginQuestion || unreadablePlugin || !!practice;
 	const initialPendingRef = useRef(pendingId);

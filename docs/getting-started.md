@@ -23,6 +23,10 @@ Optional web search supports Tavily, Brave, Exa, Firecrawl, and hosted Ollama se
 
 Choose **Teach** and describe what you want to understand. The agent probes your starting point, presents a plan, and teaches through explanations and checks. Reply naturally to accept or revise the plan.
 
+Click **Plan** to see how the topics connect. The highlighted topic marks your current place. You can open a linked topic to return to its teaching passage. Zoom in, drag or pan with the arrow keys, then use **Fit plan to screen** to see all branches.
+
+When the tutor offers a [worked visual](teaching-examples.md), explore it before opening **Check your understanding**. The drawing disappears while you work through a fresh case. The Plan, equations, original source material and your own notes stay available.
+
 Use the thinking fields to explain your reasoning, uncertainty, or reaction—not only your selected answer. You can type or dictate. Your confidence is self-reported, not an independent assessment.
 
 Choose **Practice** for problems rather than a lesson. Start from selected graph material or describe material directly. Submit your thinking as you work; the model's committed solution is revealed when the problem concludes. Use **Next problem** when ready to continue.

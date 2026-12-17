@@ -18,7 +18,7 @@ function canPan(el: HTMLElement) {
 function focusControl(el: HTMLElement) {
 	if (el === el.ownerDocument.activeElement) return;
 	const wide = canPan(el);
-	if (wide || el.matches("a[href],summary")) {
+	if (wide || el.matches("a[href],summary,.cl-example input[type=range]")) {
 		const temporary = wide && !el.hasAttribute("tabindex");
 		if (temporary) el.tabIndex = -1;
 		const onKey = (event: KeyboardEvent) => {
@@ -140,7 +140,7 @@ export function useLessonControls(viewport: HTMLElement | null) {
 			if (!focus || (focus !== doc.body && !surface.contains(focus)) || focus.closest("[data-right-panel-entry]")
 				|| controller?.getEventOwner(event) || !isInteractionScopeEligible(surface, controller)) return reset();
 			// Focus entering a text field via a button starts normal editing.
-			if (origin && focus.matches('textarea, [contenteditable=true], input:not([type=checkbox])')) {
+			if (origin && focus.matches('textarea, [contenteditable=true], input:not([type=checkbox],[type=range])')) {
 				reset();
 				if (event.key !== "F6") return;
 			}
@@ -167,7 +167,7 @@ export function useLessonControls(viewport: HTMLElement | null) {
 				return;
 			}
 			const groups = lessonGroups.map(selector => {
-				const candidates = surface.querySelectorAll<HTMLElement>(selector + " :is(button,select,input[type=checkbox],a[href],summary," + scrollable + ")");
+				const candidates = surface.querySelectorAll<HTMLElement>(selector + " :is(button,select,input[type=checkbox],.cl-example input[type=range],a[href],summary," + scrollable + ")");
 				return [...candidates].filter(el => !el.hasAttribute("data-kbdrow") && (el.tabIndex >= 0 || canPan(el)) &&
 					el.getClientRects().length && isInteractionScopeEligible(el, controller));
 			}).filter(group => group.length);

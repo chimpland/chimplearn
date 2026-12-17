@@ -19,64 +19,88 @@ export async function checkDiagrams({page, wait, size, snap}) {
 	for (const [w,h,theme,px] of [[1380,820,"chimpland-paper",16],[375,680,"chimpland",20],[320,568,"chimpland-paper",32]]) {
 		await size(w,h);
 		await show("/diagram-check",theme,px);
-		await shown("[data-open-plan]");
-		await page.focus("[data-open-plan]");
+		const chip = '[data-testid="plan-chip"]';
+		await shown(chip);
+		await snap("plan-entry-"+w);
+		assert.ok(await page.$eval(chip,el=>{
+			const chip=el.getBoundingClientRect(), bar=el.closest("header").getBoundingClientRect();
+			const rail=el.closest("[data-top-bar-flow]").getBoundingClientRect();
+			return chip.left>=bar.left && chip.right<=Math.min(innerWidth,bar.right,rail.width ? rail.right : bar.right);
+		}),"Plan is off the visible title bar at "+w);
+		await page.focus(chip);
 		await page.keyboard.press("Enter");
 		await shown(popup);
 		await page.waitForFunction(()=>document.querySelector("[data-plan-viewport] > div")?.style.opacity==="1");
 		await wait();
 		await snap("plan-"+w);
-		assert.equal(await page.$$eval(".plan-topic",els=>els.length),7);
-		assert.match(await page.$eval(".plan-topic[aria-current]",el=>el.textContent),/Average velocityCurrent/);
-		assert.match(await page.$eval(".plan-detail",el=>el.textContent),/Builds on Position and displacement, Elapsed time/);
-		const small = await page.$eval(".plan-toggle",el=>!!el.offsetWidth);
-		if (small) {
-			await active(".plan-toggle");
-			await page.keyboard.press("Enter");
-			await shown(".plan-index");
-			await snap("plan-index-"+w);
-		}
-		await page.focus(".plan-index li:nth-child(5) .plan-topic");
-		await page.keyboard.press("Enter");
-		if (small) {
-			await page.keyboard.press("Tab");
-			await active(".plan-locate");
-			await page.keyboard.press("Enter");
-		}
-		await shown("[data-located]");
-		await wait();
+		const viewport = "[data-plan-viewport]";
+		const graph = viewport+' svg[aria-label="Plan diagram"]';
+		await shown(graph);
+		await active(viewport);
+		// This is the live graph, not the frozen transcript snapshot. Fit
+		// uses the whole page on every opening, even in a narrow window.
+		const checkFit = async () => {
+			await wait();
+			await page.$eval(viewport+" > div",el=>Promise.allSettled(el.getAnimations().map(a=>a.finished)).then(()=>true));
+			assert.ok(await page.$eval(viewport,el=>{
+				const box=el.getBoundingClientRect(), frame=el.closest(".field-plan").getBoundingClientRect();
+				return Math.abs(box.width-frame.width)<2 && Math.abs(box.height-frame.height)<2 &&
+					[...el.querySelectorAll("[data-status]")].every(n=>{
+						const r=n.getBoundingClientRect();
+						const tools=el.querySelector('[aria-label="Zoom in"]').getBoundingClientRect();
+						return r.width>0 && r.height>0 && r.left>=box.left && r.right<=box.right && r.top>=box.top && r.bottom<=tools.top;
+					});
+			}),"Plan graph or its nodes did not fit at "+w);
+		};
+		await checkFit();
+		assert.equal(await page.$$eval(graph+" [data-status]",els=>els.length),7);
+		assert.equal(await page.$$eval(graph+" path[marker-end]",els=>els.length),7);
+		assert.match(await page.$eval(graph+' [data-status="current"]',el=>el.textContent),/Average velocity/);
+		assert.equal(await page.$eval('[data-testid="plan-block-full"] [data-testid="plan-node-velocity"]',el=>el.dataset.status),"upcoming");
+		assert.equal(await page.$eval('[data-margin-plan] [data-testid="plan-node-velocity"]',el=>el.dataset.status),"current");
 		const read = () => page.$eval("[data-plan-viewport] > div",el=>el.style.transform);
 		const centered = await read();
-		const isCentered = () => page.$eval("[data-located]",node=>{
-			const r=node.getBoundingClientRect(),v=node.closest("[data-plan-viewport]").getBoundingClientRect();
-			return Math.abs(r.left+r.width/2-v.left-v.width/2)<2 && Math.abs(r.top+r.height/2-v.top-v.height/2)<2;
-		});
-		assert.ok(await isCentered(),"selected topic not centered at "+w);
-		await snap("plan-selected-"+w);
 		if (w===1380) {
 			await size(530,640);
-			await wait();
-			assert.ok(await isCentered(),"lost selected topic in a narrow window");
+			await checkFit();
 			await size(w,h);
-			await wait();
-			assert.ok(await isCentered(),"lost selected topic in a wide window");
+			await checkFit();
 		}
 		await page.click("[aria-label='Zoom in']");
 		assert.notEqual(await read(),centered);
-		await page.focus("[data-plan-viewport]");
+		await page.focus(viewport);
 		const zoomed = await read();
 		await page.keyboard.press("ArrowRight");
 		assert.notEqual(await read(),zoomed);
+		await wait();
+		await snap("plan-zoomed-"+w);
 		await page.click("[aria-label='Fit plan to screen']");
-		assert.equal(await page.$("[data-located]"),null);
-		assert.ok(await page.$eval(".field-plan",el=>el.scrollWidth<=el.clientWidth+1 && el.scrollHeight<=el.clientHeight+1));
-		if (small) await page.click(".plan-toggle");
-		await page.click(".plan-topic");
-		await page.click(".plan-detail button:last-child");
+		await checkFit();
+		assert.equal(await read(),centered);
+		await page.focus(viewport);
+		await page.keyboard.press("Tab");
+		await active('a[href="#first-passage"]');
+		await page.keyboard.press("Enter");
 		await hidden(popup);
 		assert.equal(await page.$eval("output",el=>el.textContent),"#first-passage");
+		for (const opener of ['[data-testid="plan-block-full"]','[data-margin-plan]']) {
+			await page.focus(opener);
+			await page.keyboard.press("Enter");
+			await shown(graph);
+			await page.waitForFunction(()=>document.querySelector("[data-plan-viewport] > div")?.style.opacity==="1");
+			await checkFit();
+			await page.keyboard.press("Escape");
+			await hidden(popup);
+			await active(opener);
+		}
 		await page.evaluate(()=>window.emptyPlan=true);
-		await page.click("[data-open-plan]");
+		if (w===320) {
+			// Pointer activation deliberately blurs the chip. Keyboard activation
+			// transfers focus to the empty page's return button.
+			await page.focus(chip);
+			await page.keyboard.press("Enter");
+			await active(".plan-blank button");
+		} else await page.click(chip);
 		await shown(".plan-blank");
 		await snap("plan-empty-"+w);
 		if (w===320) {
@@ -241,5 +265,5 @@ export async function checkDiagrams({page, wait, size, snap}) {
 	await page.keyboard.press("Enter");
 	await shown('[data-testid="opened-session"]');
 	assert.match(await page.$eval('[data-testid="opened-session"]',el=>el.textContent),/\/chat\/demo-0/);
-	console.log("Lesson plan and knowledge graph passed. Topic navigation, keyboard, links, zoom, search, empty data and retry.");
+	console.log("Lesson plan and knowledge graph passed. Full canvas, keyboard, links, zoom, search, empty data and retry.");
 }

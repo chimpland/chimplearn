@@ -40,6 +40,7 @@ const { outputFiles } = await build({
 		import {AnsweredCard} from "./components/answered-card";
 		import {SideExample} from "./scripts/answer-workspace-fixture.jsx";
 		import {MeasuredAnswer} from "./scripts/answer-workspace-fixture.jsx";
+		import {TeachingFixture} from "./scripts/teaching-fixture.jsx";
 		let editor;
 		window.calls = {starts:0, sends:0, requests:0, opened:""};
 		window.lhVoice = {studyProgress: async event => {
@@ -54,6 +55,12 @@ const { outputFiles } = await build({
 			for (const [key, value] of Object.entries(themeVars(theme.colors,theme.mode))) html.style.setProperty(key, value);
 		};
 		window.fetch = async (path, opts) => {
+			// The real answer dock reads the catalog and session selection for its status bar.
+			if (document.querySelector("[data-example-fixture]") && (opts?.method ?? "GET")==="GET") {
+				if (path==="/api/settings") return Response.json({settings:null});
+				if (path==="/api/chats/example") return Response.json({});
+				if (path==="/api/models") return Response.json({models:[],providers:[],defaults:null,rolePins:{},slots:{strong:null,cheap:null,vision:null}});
+			}
 			if (path !== "/api/chats" || opts?.method === "POST") { window.calls.requests++; throw Error("Unexpected request"); }
 			return Response.json({chats:["Force and motion","Conservation of momentum in two dimensions",
 				"A very long lesson title about free fall, acceleration and the difference between average and instantaneous velocity"]
@@ -109,6 +116,7 @@ const { outputFiles } = await build({
 			return <div style={{display:"flex",height:"100dvh"}}><StudyRoom path="/chat/fixture"><div style={{position:"relative",minWidth:0,flex:1}}>
 				<VoiceSession recorder={mic} targetKey={view} chatId={view} navigateLesson={view==="read" ? reader.navigate : undefined}>
 					{view.startsWith("case-") ? <MeasuredAnswer key={view} kind={view.slice(5)} submit={submit}/>
+					: view.startsWith("teach-") ? <TeachingFixture key={view} kind={view.slice(6)}/>
 					: view==="side" ? <SideExample/>
 					: view==="miss" ? <main data-session-surface="" className="mx-auto max-w-[44rem] px-3 py-5">
 						<AnsweredCard answer={{kind:"quiz",tool:"quiz",questionType:"check",questionText:question.question,
@@ -189,6 +197,60 @@ try {
 		assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth + 1), true, name+" exceeded viewport");
 		if (output) await page.screenshot({path: join(output,name+".png")});
 	}
+	await page.waitForSelector(".voice-recent button");
+	await size(988,820);
+	await page.evaluate(()=>window.view("teach-motion"));
+	const motion = '[data-example="motion"]';
+	const invitation = '[data-testid="teach-check-reveal"]';
+	await page.waitForSelector(motion);
+	await page.waitForSelector(invitation);
+	const reading = () => page.$eval(".cl-readout",el=>el.innerText);
+	await page.click(motion+" button:first-child");
+	assert.match(await reading(),/Moving right.*8 m.*2 m\/s/s);
+	await page.click(motion+" button:last-child");
+	assert.match(await reading(),/Moving left.*8 m.*−2 m\/s/s);
+	await page.focus(motion+" button:nth-child(2)");
+	await page.keyboard.press("Enter");
+	assert.match(await reading(),/At rest.*9 m.*0 m\/s/s);
+	await snap("teaching-turn");
+	await page.focus(invitation);
+	await page.keyboard.press("F6");
+	assert.ok(await page.$eval(motion+" input",el=>el===document.activeElement));
+	await page.keyboard.press("ArrowRight");
+	assert.match(await reading(),/Moving left/);
+	const chosen = await reading();
+	await page.keyboard.press("Tab");
+	assert.ok(await page.$eval(motion+" button:first-child",el=>el===document.activeElement));
+	await page.keyboard.press("Escape");
+	assert.ok(await page.$eval(invitation,el=>el===document.activeElement));
+	await page.keyboard.press("Enter");
+	const answerBox = '[data-answer-editor] [data-file-path-input]';
+	await page.waitForSelector(answerBox);
+	await page.evaluate(()=>window.deliverDemo());
+	await wait();
+	const tutorMedia = '[data-example], [data-testid="md-mermaid"], [data-testid="visual-card"], [data-testid="demo-iframe"]';
+	assert.equal(await page.$(tutorMedia),null);
+	assert.ok(await page.$(".lh-source-passage .katex"));
+	await page.click(answerBox);
+	await page.keyboard.type("15 m. Velocity is negative, so it moves left.");
+	assert.equal(await page.$(tutorMedia),null);
+	await snap("teaching-unaided");
+	await page.keyboard.press("Enter");
+	await page.waitForSelector(motion);
+	assert.equal(await reading(),chosen);
+	assert.equal(await page.$$eval(tutorMedia,els=>els.length),4);
+	await page.evaluate(()=>{window.theme("chimpland");window.view("teach-line");document.documentElement.style.fontSize="22px";});
+	await size(365,770);
+	const line = '[data-example="line"] input';
+	await page.waitForSelector(line);
+	await page.keyboard.press("F6");
+	assert.ok(await page.$eval(line,el=>el===document.activeElement));
+	await page.keyboard.press("Home");
+	assert.match(await reading(),/−4, −7/);
+	await page.keyboard.press("End");
+	assert.match(await reading(),/4, 9/);
+	await snap("teaching-slope");
+	await page.evaluate(()=>{window.theme("chimpland-paper");document.documentElement.style.fontSize="";window.view("home");});
 	await page.waitForSelector(".voice-recent button");
 	assert.equal(await page.$(".sample-lesson, .sample-pointer, [role=dialog]"),null);
 	await page.focus('[data-testid="open-sample"]');
@@ -997,7 +1059,7 @@ try {
 	}
 	assert.deepEqual(errors,[]);
 	assert.equal(await page.evaluate(()=>window.calls.sends+window.calls.requests), 0);
-	console.log("Passed home, lesson navigation, keyboard and voice, choices and confidence, five-part FRQ, practice, zoom, graphs, side questions, notebook edits and scroll checks.");
+	console.log("Passed worked visuals, unaided checks, delayed demos, home, lesson navigation, keyboard and voice, choices and confidence, five-part FRQ, practice, zoom, graphs, side questions, notebook edits and scroll checks.");
 } finally {
 	await browser?.close();
 	rmSync(home,{recursive:true,force:true});

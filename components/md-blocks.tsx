@@ -42,6 +42,8 @@ import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { chartSize, useChartFont, useSessionMermaid } from "@/components/session-overlay";
 import { Hint } from "@/components/ui/hint";
 import { BUILTIN_MERMAID_LANGUAGE, PluginCodeBlock } from "@/components/plugin-renderers";
+import { InTeachingPassage, TutorVisualsHidden } from "./study/teaching-visuals";
+import { WorkedExample } from "./study/worked-example";
 
 /** Local rendering profile for host-mounted, display-only Markdown. Ordinary
  * transcript rendering (including SSR/static Streamdown) stays interactive. */
@@ -239,6 +241,8 @@ function MermaidInline({ chart, getSource }: { chart: string; getSource: () => s
  *  (data-streamdown="code-block"…). */
 export function MarkdownCode(props: ComponentProps<"code"> & ExtraProps & { passive?: boolean }) {
 	const displayOnly = useContext(MarkdownDisplayOnlyContext);
+	const teaching = useContext(InTeachingPassage);
+	const hidden = useContext(TutorVisualsHidden);
 	const incomplete = useIsCodeFenceIncomplete();
 	const { children, className, node, passive, ...rest } = props;
 
@@ -258,7 +262,11 @@ export function MarkdownCode(props: ComponentProps<"code"> & ExtraProps & { pass
 
 	// Remote documents use the same code presentation but never dispatch
 	// charts or third-party fence renderers.
-	if (language === BUILTIN_MERMAID_LANGUAGE && !passive) return <MermaidInline chart={source} getSource={getFence} />;
+	if (language === BUILTIN_MERMAID_LANGUAGE && !passive) return hidden ? null : <MermaidInline chart={source} getSource={getFence} />;
+	if (language === "chimp-figure" && !passive && !displayOnly) {
+		if (teaching) return incomplete ? null : <WorkedExample source={source}/>;
+		if (hidden) return null;
+	}
 
 	const startMatch = /startLine=(\d+)/.exec(meta);
 	const startLine = startMatch ? Number.parseInt(startMatch[1]!, 10) : undefined;

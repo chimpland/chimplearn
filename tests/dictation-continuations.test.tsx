@@ -143,10 +143,11 @@ test("Chat answer preparation aborts before interceptors and releases reservatio
 });
 
 test("native check reveal via click, reading input or bare Enter aborts on failed speech", async () => {
+	const teaching = 'Synthetic lesson.\n\n```chimp-figure\n{"kind":"line","slope":2,"intercept":1}\n```';
 	const messages: LhMessage[] = [
 		{ ...lesson[0]!, id: "probe", content: [{ type: "toolCall", id: "done", name: "probe_done", arguments: {} }] } as LhMessage,
 		{ id: "done-result", role: "toolResult", toolCallId: "done", toolName: "probe_done", content: [{ type: "text", text: "Done" }], details: { ok: true }, isError: false, timestamp: 2 },
-		{ ...lesson[0]!, content: [{ type: "text", text: "Synthetic lesson." }, { type: "toolCall", id: "pending", name: "explain", arguments: { type: "check", nodeId: "node", question: "Explain the result", correctAnswer: "Fixture" } }] } as LhMessage,
+		{ ...lesson[0]!, content: [{ type: "text", text: teaching }, { type: "toolCall", id: "pending", name: "explain", arguments: { type: "check", nodeId: "node", question: "Explain the result", correctAnswer: "Fixture" } }] } as LhMessage,
 	];
 	const f = await fixture("/chat/one", <Chat chatId="one" title="Synthetic lesson" initialMessages={messages} />, messages);
 	try {
@@ -159,8 +160,11 @@ test("native check reveal via click, reading input or bare Enter aborts on faile
 		for (const action of [() => f.click(reveal()), () => enter(document.body)]) {
 			await f.dictate(); await action(); await f.settle(); expectFailure();
 			assert.ok(reveal(), "check remains unrevealed"); assert.equal(field(selector).textContent, "existing reading");
+			assert.ok(document.querySelector('[data-example="line"]'), "a failed reveal leaves the example available");
 		}
 		await f.click(reveal()); assert.equal(reveal(), null, "explicit retry reveals the check");
+		assert.equal(document.querySelector('[data-example="line"]'), null);
+		assert.match(document.body.textContent ?? "", /Synthetic lesson\./);
 	} finally { await f.close(); }
 });
 

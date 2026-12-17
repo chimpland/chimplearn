@@ -1,5 +1,10 @@
 import { useState } from "react";
-import { PlanPopup } from "../components/plan-block";
+import { PlanBlock, PlanPopup } from "../components/plan-block";
+import { PlanMarginalia } from "../components/plan-window";
+import { PlanButton } from "../components/study/plan-button";
+import { TopBar } from "../components/top-bar";
+import { ReadingSwitch } from "../components/lesson-reader";
+import { PhaseChip } from "../components/phase-divider";
 
 // A fork and a join make the difference between dependencies, lesson
 // history and plan order observable without a tutor or a saved record.
@@ -26,12 +31,29 @@ const messages = [
 export function DiagramFixture() {
 	const [open,setOpen] = useState(false);
 	const [followed,setFollowed] = useState("");
-	return <div className="relative h-dvh">
-		<button type="button" data-open-plan="" onClick={()=>setOpen(true)}>Lesson plan</button>
+	const [reading,setReading] = useState(false);
+	return <div data-session-surface="" className="relative h-dvh min-w-0 flex flex-col">
+		<TopBar companionReveal={<span hidden data-right-panel-reveal=""/>}>
+			<button data-plugin-chrome-title="" className="min-w-4 shrink truncate font-title" type="button">How position and velocity change when a cart turns around</button>
+			<div className="min-w-4 flex-1"/>
+			<PlanButton open={open} onToggle={()=>setOpen(!open)}/>
+			<ReadingSwitch reading={reading} toggle={()=>setReading(!reading)}/>
+			<PhaseChip phase="teach"/>
+		</TopBar>
+		<div className="relative min-h-0 flex-1 overflow-hidden">
 		<output>{followed}</output>
+		<div className="h-full overflow-y-auto">
+			<div style={{maxWidth:460,margin:"auto"}}>
+				<PlanBlock data={{...tree,nodes:tree.nodes.map(n=>({...n,status:"upcoming"}))}} onOpen={()=>setOpen(true)}/>
+			</div>
+			<button type="button" data-margin-plan="" style={{width:110,height:160}} onClick={()=>setOpen(true)}>
+				<PlanMarginalia messages={messages}/>
+			</button>
+		</div>
 		{open && <PlanPopup messages={window.emptyPlan?[]:messages} onClose={()=>setOpen(false)}
 			nodeLink={id=>id==="start" ? {href:"#first-passage",label:"Go to teaching step"} : undefined}
 			onFollowNode={href=>{setFollowed(href);setOpen(false);}}/>}
+		</div>
 	</div>;
 }
 

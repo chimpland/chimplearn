@@ -147,6 +147,19 @@ html:is([data-lh-theme="chimpland"], [data-lh-theme="chimpland-paper"]) {
 	}
 	[data-top-bar-flow][data-top-bar-overflow] { -webkit-app-region: no-drag; }
 	[data-top-bar-flow] [data-plugin-chrome-title] { min-width: min(6rem, 34cqi); }
+	/* Keep Plan beside the sidebar toggle when the Mac window controls
+	   and a long lesson title would otherwise push it out of the rail. */
+	[data-top-bar-flow]:has([data-testid="plan-chip"]) > .sidebar-motion { order:-2; }
+	header [data-top-bar-flow] > button[data-testid="plan-chip"] { order:-1; padding-inline:.45rem; }
+}
+@container lesson-bar (max-width: 18rem) {
+	[data-top-bar-flow] > [data-testid="plan-chip"] svg { display:none; }
+	header [data-top-bar-flow] > button[data-testid="plan-chip"] { padding-inline:.32rem; }
+}
+@container lesson-bar (max-width: 12rem) {
+	/* At high text zoom, start the title on the next scrollable portion
+	   of the rail rather than leaving half of its first letter visible. */
+	[data-top-bar-flow] > [data-testid="plan-chip"] { margin-inline-end:.65rem; }
 }
 .cl-lesson-sketch { display: none; }
 .cl-side-label { display: none; }

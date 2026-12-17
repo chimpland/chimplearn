@@ -1,6 +1,8 @@
 "use client";
 
 import { CircleX } from "lucide-react";
+import { useContext } from "react";
+import { TutorVisualsHidden } from "@/components/study/teaching-visuals";
 import type { PdfResult, ResearchResult, SubagentArtifactData } from "@/src/core";
 import type { LhViewMessage, PluginBackgroundResult, SubagentResultMeta } from "@/src/core";
 import { isSubagentFailure } from "@/src/core";
@@ -30,6 +32,7 @@ import { WorkerResultDetails } from "@/components/artifacts/worker-result-presen
  *     tool renderer and a persisted readable fallback (the call keeps its ack).
  */
 export function SubagentSteerCard({ message }: { message: LhViewMessage }) {
+	const hideExamples = useContext(TutorVisualsHidden);
 	const artifactPart = message.parts.find((p) => p.type === "data-subagent-artifact");
 	const data = artifactPart?.data as SubagentArtifactData | undefined;
 	// The abort steer (2026-09 dock semantics): its message-type part is
@@ -54,6 +57,8 @@ export function SubagentSteerCard({ message }: { message: LhViewMessage }) {
 			</div>
 		);
 	}
+	// Defer mounting even a late-arriving demo iframe until the learner is done.
+	if (hideExamples && (data.kind === "demo" || data.kind === "visual")) return null;
 	switch (data.kind) {
 		case "plugin": {
 			const meta = (message.metadata as { subagentResult?: SubagentResultMeta } | undefined)?.subagentResult;
