@@ -32,7 +32,9 @@ jobs:
           if out=$(scripts/sync-upstream.sh); then
             label=""; body="Clean merge of upstream \`main\`. Auto-merges after CI passes."
           else
-            git merge --abort; label="needs-agent"
+            git merge --abort
+            git commit --allow-empty -m "Sync upstream LearnHarness (needs conflict resolution)"
+            label="needs-agent"
             body=$(printf 'Upstream `main` conflicts with `chimplearn`.\n\nAgent: follow [UPSTREAM.md](../blob/chimplearn/UPSTREAM.md). Run `scripts/sync-upstream.sh`, resolve, check, push `sync/upstream`, then remove the `needs-agent` label.\n\nConflicting files:\n```\n%s\n```' "$out")
           fi
           if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/chimplearn)" ] && [ -z "$label" ]; then echo "Already up to date."; exit 0; fi
