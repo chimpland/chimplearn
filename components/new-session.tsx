@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
 import { RightPanelRegion, RightPanelRevealButton } from "./right-panel";
@@ -23,6 +23,7 @@ import { ChainTableOverlay } from "@/components/chain-table.tsx";
 import { ComposerActions, NodePickerControl } from "@/components/composer-actions";
 import { OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
 import { SessionStarter } from "@/components/start-session";
+import type { CaptureClipboardSubmission } from "./plugin-submission-adapters";
 import type { ChatSettings, GraphSnapshot } from "@/src/core";
 
 /** The draft's pick set (owner round 10): the SAME shape the home pick
@@ -44,7 +45,7 @@ export type { DraftPick } from "./voice-draft";
 const DOCK = "mx-auto w-full max-w-[46rem] px-4";
 
 /**
- * Create, safely hand over the full opening text, then return a short
+ * Create, safely hand over the full opening draft, then return a short
  * /chat/<id> target. Storage/creation failures leave the caller's draft
  * intact. A per-composer starter reuses an already-created session on an
  * unchanged retry. The server stamps settings at birth; no settings PUT.
@@ -56,9 +57,11 @@ export async function startDraftSession(
 	picks?: readonly DraftPick[],
 	starter = new SessionStarter(),
 	settingsIdentity?: string,
+	files: readonly File[] = [],
+	signal?: AbortSignal,
 ): Promise<string | null> {
 	const t = text.trim();
-	if (!t) return null;
+	if (!t && !files.length) return null;
 	// THE PICKS RIDE THE CREATE (owner round 10): a practice draft seeded
 	// from the pick bar creates its session WITH the graph context — the
 	// same contract as the home screen's practice send (the marker with
@@ -69,6 +72,8 @@ export async function startDraftSession(
 			: { title: t },
 		fetchLike,
 		settingsIdentity,
+		files,
+		signal,
 	);
 }
 
@@ -97,7 +102,7 @@ export function DraftShell({
 	busy: boolean;
 	text: string;
 	onChange: (v: string) => void;
-	onSend: (continueVoice?: boolean) => void;
+	onSend: (continueVoice?: boolean, captureImages?: CaptureClipboardSubmission) => void;
 	onResume?: (path: string) => void;
 	startError?: boolean;
 	/** The practice draft (owner, 2026-10-04): ?mode=practice — the
@@ -153,13 +158,13 @@ export function DraftShell({
 	 * last finals land through onChange, THEN call the parent's send —
 	 * which reads its REF mirror, so the post-await timing of React's
 	 * re-render cannot eat the dictated tail. */
-	const handleSend = (continueVoice = false) => {
+	const handleSend = (continueVoice = false, captureImages?: CaptureClipboardSubmission) => {
 		if (dictation.active) {
 			// Failed transcription stays visible in the dictation bar, with the draft intact.
-			void dictation.finish().then(() => onSend(continueVoice), () => {});
+			void dictation.finish().then(() => onSend(continueVoice, captureImages), () => {});
 			return;
 		}
-		onSend(continueVoice);
+		onSend(continueVoice, captureImages);
 	};
 	/* Run end focuses the composer (owner, 2026-10-01): the hands are on
 	 * the keyboard from the stop — falling edge of `active` only. */
@@ -175,7 +180,7 @@ export function DraftShell({
 		}
 	}, [dictation.active, controller]);
 	const composerControls = <StatsBar emptyModelLabel="Choose model"
-		dictationSlot={dictation.active || dictation.error ? <DictationBar dictation={dictation} /> : undefined}
+		dictationSlot={dictation.active || dictation.error ? <DictationBar dictation={dictation} disabled={busy} /> : undefined}
 		turns={[]}
 		leadingSlot={text.trim() && !dictation.active ? <span className="cl-send-hint">Enter to start · Shift + Enter for a new line</span> : undefined}
 	/>;
@@ -193,7 +198,7 @@ export function DraftShell({
 						<div className="voice-home-scroll">
 							<div className={DOCK}>
 								<VoiceSession recorder={dictation}>
-								<VoiceField kind="topic" value={text} onChange={onChange} onSubmit={handleSend} version={mode} canSubmit={!busy && !!text.trim()}
+								<VoiceField kind="topic" value={text} onChange={onChange} onSubmit={continueVoice => handleSend(continueVoice)} version={mode} canSubmit={!busy && !!text.trim()}
 									draftMode={mode}
 									modeSwitch={onMode && <LessonModeSwitch mode={mode} onChange={onMode} disabled={busy}/>}
 									topicActions={<>
@@ -219,10 +224,11 @@ export function DraftShell({
 									}}>
 								{draft => <div data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg">
 									<Composer
-										busy={busy}
+										busy={false}
+										starting={busy}
 										value={draft.value}
 										onChange={draft.onValueChange}
-										onSend={handleSend}
+										onSend={captureImages => handleSend(false, captureImages)}
 										onStop={() => {}}
 										canSend={canSend}
 										inputRef={composerInputRef}
@@ -279,7 +285,8 @@ export function NewSession({ initialConfigured, mode: initialMode = "teach" }: {
 		setText(v);
 	};
 	const [busy, setBusy] = useState(false);
-	const startingRef = useRef(false);
+	const startingRef = useRef<AbortController | null>(null);
+	useLayoutEffect(() => () => startingRef.current?.abort(), []);
 	const [startError, setStartError] = useState(false);
 	// THE PICK BAR (owner round 10): the draft's lifted pick set + the
 	// snapshot the standalone chain-table picker reads. Lazy — the graph
@@ -335,9 +342,11 @@ export function NewSession({ initialConfigured, mode: initialMode = "teach" }: {
 	const { catalog, configured, zeroKeys } = useModelSetup(initialConfigured);
 	const [setupOpen, setSetupOpen] = useState(false);
 
-	const send = useCallback((continueVoice = false) => {
+	const send = useCallback((continueVoice = false, captureImages?: CaptureClipboardSubmission) => {
+		if (startingRef.current) return;
 		const draft = textRef.current.trim();
-		if (!draft || startingRef.current) return;
+		const files = captureImages?.().files ?? [];
+		if (!draft && !files.length) return;
 		if (!configured) {
 			setSetupOpen(true);
 			return;
@@ -357,23 +366,25 @@ export function NewSession({ initialConfigured, mode: initialMode = "teach" }: {
 			openModelPicker();
 			return; // The learner replaces it explicitly, then sends again.
 		}
-		startingRef.current = true;
+		const start = new AbortController();
+		startingRef.current = start;
 		setBusy(true);
 		setStartError(false);
 		void startDraftSession(draft, fetch, mode === "practice" ? "practice" : undefined, mode === "practice" ? picksRef.current : undefined,
-			starter, JSON.stringify(catalog?.slots.strong))
+			starter, JSON.stringify(catalog?.slots.strong), files, start.signal)
 			.then((target) => {
+				start.signal.throwIfAborted();
 				if (target) {
 					sent(draft);
 					if (continueVoice) continueVoiceInto(target);
 					router.push(target);
 				}
-				else { startingRef.current = false; setBusy(false); }
+				else { startingRef.current = null; setBusy(false); }
 			})
 			.catch(() => {
-				startingRef.current = false;
+				startingRef.current = null;
 				setBusy(false);
-				setStartError(true);
+				if (!start.signal.aborted) setStartError(true);
 			});
 	}, [router, configured, zeroKeys, catalog, mode, starter, sent]);
 

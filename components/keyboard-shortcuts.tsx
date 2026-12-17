@@ -17,12 +17,12 @@
  *   overrides), the ONE table the settings milestone will render as its
  *   editor.
  *
- * Listeners attach at the WINDOW level (bubble's last stop) so every
- * component-level handler — popovers' own Esc, the composer's Esc — gets the
- * event first and can claim it with stopPropagation.
+ * Dispatch runs in window bubble (its last stop), so leaf handlers get
+ * first refusal. Only repeats of an already claimed panel-close press
+ * are consumed earlier, in capture.
  */
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { PreferenceLandscape, useShortcutFilter } from "./voice-preferences";
 import { walkPreferences, watchPreferenceFrame } from "./voice-dialog";
 import { X } from "lucide-react";
@@ -41,6 +41,7 @@ import {
 } from "@/src/core";
 import { pluginQuestionKeySuppressed, composingQuestionKey } from "./plugin-question-keys";
 import { closeFocusedRightPanel, cycleRightPanelTabs, rightPanelOrigin } from "./right-panel-state";
+import { findCurrentSurfaceBoundary } from "./plugin-surface-targets";
 import { isDictationActive } from "@/components/dictation";
 import { dispatchFocusedPluginShortcut, hasLegacyInteractionForeground, isInteractionScopeEligible } from "@/components/plugin-input-focus";
 import { useSettingsDialog } from "@/components/settings/settings-dialog.tsx";
@@ -52,12 +53,16 @@ import { dispatchPluginActionShortcut, pluginShortcutScopeLabel, usePluginShortc
 // spelling here is how the ⌘B bug happened.
 export { kbdEventForAction };
 
+const physicalKey = (event: KeyboardEvent) => event.code || event.key.toLowerCase();
+const isComposingKey = (event: KeyboardEvent) => composingQuestionKey(event) || event.key === "Process";
+
 export function KeyboardShortcuts() {
 	const router = useRouter();
 	const [cheatOpen, setCheatOpen] = useState(false);
 	const { open: openSettings } = useSettingsDialog();
 	const controller = useOptionalInteractionLayers();
 	const { manager } = usePlugins();
+	const heldPanelCloseKey = useRef<string | null>(null);
 
 	// Router + cheat + settings state inside a ref so the keydown listener
 	// (attached once) never goes stale.
@@ -68,9 +73,36 @@ export function KeyboardShortcuts() {
 	}>({ router, setCheatOpen, openSettings });
 	handlersRef.current = { router, setCheatOpen, openSettings };
 
+	useLayoutEffect(() => {
+		const releaseClosePress = () => { heldPanelCloseKey.current = null; };
+		const onPress = (e: KeyboardEvent) => {
+			if (!e.repeat) releaseClosePress();
+			else if (heldPanelCloseKey.current !== null && !isComposingKey(e) && heldPanelCloseKey.current === physicalKey(e)) {
+				// Closing the last tab can return focus to the main page. The
+				// same held press must not become a native window Close there.
+				e.preventDefault();
+				e.stopImmediatePropagation();
+			}
+		};
+		const onRelease = (e: KeyboardEvent) => {
+			if (heldPanelCloseKey.current !== null && (heldPanelCloseKey.current === physicalKey(e) ||
+				e.key === "Control" || e.key === "Meta" || e.key === "Alt" || e.key === "Shift")) releaseClosePress();
+		};
+		// Claim only repeats of a press already handled in bubble. Capture
+		// keeps them from the new focus target and the parent layer's keys.
+		window.addEventListener("keydown", onPress, true);
+		window.addEventListener("keyup", onRelease, true);
+		window.addEventListener("blur", releaseClosePress);
+		return () => {
+			window.removeEventListener("keydown", onPress, true);
+			window.removeEventListener("keyup", onRelease, true);
+			window.removeEventListener("blur", releaseClosePress);
+		};
+	}, []);
+
 	useEffect(() => {
 		const onKeyDown = (e: KeyboardEvent) => {
-			if (pluginQuestionKeySuppressed(e) || composingQuestionKey(e)) return;
+			if (pluginQuestionKeySuppressed(e) || isComposingKey(e)) return;
 			const panel = rightPanelOrigin(e.target);
 			if (panel && (panel.hidden || (e.target as Element).closest?.("[data-right-panel-entry][hidden]"))) return;
 			// Provider capture already suppressed native Tab without stopping
@@ -160,6 +192,26 @@ export function KeyboardShortcuts() {
 				case "sessions-search":
 					window.dispatchEvent(new CustomEvent(kbdEventForAction(action)));
 					break;
+				case "toggle-right-panel": {
+					const state = findCurrentSurfaceBoundary(document)?.rightPanel;
+					if (!state) break;
+					const { entries, visible } = state.getSnapshot();
+					if (!entries.length) break;
+					e.preventDefault();
+					if (!e.repeat) {
+						if (visible) state.hide();
+						else state.show();
+					}
+					break;
+				}
+				case "close-right-panel-tab": {
+					const state = findCurrentSurfaceBoundary(document)?.rightPanel;
+					if (e.repeat || !state || panel !== state.region || !state.hasTabFocus()) break;
+					heldPanelCloseKey.current = physicalKey(e);
+					e.preventDefault();
+					state.closeActive();
+					break;
+				}
 				case "toggle-why":
 					if (panel) break;
 					if (!window.dispatchEvent(new CustomEvent(kbdEventForAction(action), { cancelable: true }))) e.preventDefault();
@@ -202,9 +254,10 @@ function CheatSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 	const pluginRows = rows.filter(row => matches(row.name,row.binding ?? "",row.pluginName));
 	const showLessonKeys = !actionForBinding("f6") && !rows.some(row => row.status === "active" && row.binding === "f6")
 		&& matches("Lesson navigation", "f6", "chat");
-	const scopes = ["global", "chat", "graph"] as const;
+	const scopes = ["global", "right-panel", "chat", "graph"] as const;
 	const scopeLabels: Record<(typeof scopes)[number], string> = {
 		global: "Global",
+		"right-panel": "Right panel",
 		chat: "Chat",
 		graph: "Graph view",
 	};
